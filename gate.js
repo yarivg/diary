@@ -20,7 +20,7 @@
     const {data: {session}} = await sb.auth.getSession();
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     if (!session) {
-      say('<p>היומן פתוח לחברים. מתחברים עם Google, וזהו.</p><button class="gbtn" id="gin" type="button">התחברות עם Google</button>');
+      say('<p>היומן פתוח לחברים. מתחברים עם Google, וזהו.</p><button class="gbtn" id="gin" type="button">התחברות עם Google</button><a class="glink" href="privacy.html">פרטיות</a>');
       return on('gin', signIn);
     }
     const me = lower(session.user.email), {data: owner} = await sb.rpc('is_owner');
