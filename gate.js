@@ -76,7 +76,7 @@
   async function open(owner) {
     say('<p>טוען…</p>');
     const get = async p => { const {data, error} = await sb.storage.from('diary').download(p); if (error) throw error; return data; };
-    const real = window.fetch.bind(window), ours = /^(trips\.json|world\.json|trips\/[\w-]+\.json|p\/\w+\.jpg)$/;
+    const real = window.fetch.bind(window), ours = /^(trips\.json|people\.json|world\.json|trips\/[\w-]+\.json|p\/\w+\.jpg)$/;
     // the viewer asks for its files by relative path; they come from the private bucket instead
     window.fetch = async (u, o) => {
       if (typeof u !== 'string' || !ours.test(u)) return real(u, o);
