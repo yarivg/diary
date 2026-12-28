@@ -62,11 +62,16 @@
     // the viewer's "updates" line becomes a mail switch here
     let mail = false; { const {data} = await sb.rpc('my_notify'); mail = !!data; }
     window.DIARY_FOLLOW = () => `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button></p>`;
+    // the same switch as a small bell in the trips bar, which stays on top while scrolling the home page
+    const bell = document.createElement('button'); bell.type = 'button'; bell.className = 'mailb bell';
+    const paint = msg => { bell.textContent = msg || (mail ? '🔔 ✓' : '🔔 עדכונים'); bell.setAttribute('aria-pressed', mail); bell.title = mail ? 'תקבלו מייל על כל יום חדש. לחיצה מבטלת' : 'לקבל מייל כשיש יום חדש'; bell.setAttribute('aria-label', bell.title); };
+    paint(); document.getElementById('nav').append(bell);
     document.addEventListener('click', async e => {
-      const b = e.target.closest('.mailb'); if (!b) return; b.disabled = true;
-      const {error} = await sb.rpc('set_notify', {want: !mail});
-      if (error) { b.disabled = false; b.textContent = 'לא נשמר. ללחוץ כדי לנסות שוב'; return; }
+      const b = e.target.closest('.mailb'); if (!b || b.disabled) return; b.disabled = true;
+      const {error} = await sb.rpc('set_notify', {want: !mail}); b.disabled = false;
+      if (error) { b.textContent = 'לא נשמר, נסו שוב'; return; }
       mail = !mail; document.querySelectorAll('.mailf').forEach(x => x.outerHTML = window.DIARY_FOLLOW());
+      paint(b === bell ? (mail ? 'נרשמתם ✓' : 'בוטל') : ''); if (b === bell) setTimeout(() => paint(), 2200);
     });
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); };
