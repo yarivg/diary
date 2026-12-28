@@ -21,3 +21,4 @@ body.locked>:not(#gate){display:none!important}
 #nav{display:flex;align-items:center}#nav>.scroll{flex:1;min-width:0}
 #nav .bell{flex:none;margin:0 6px;min-height:44px;padding:6px 14px;border:1px solid #f3e6cf80;background:none;color:var(--sand);opacity:1;white-space:nowrap}
 #nav .bell[aria-pressed=true]{background:var(--sand);color:#123c44}
+.mailb.soon,#nav .bell.soon{border-style:dashed;opacity:.7;cursor:default}

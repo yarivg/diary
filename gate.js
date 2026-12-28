@@ -61,10 +61,12 @@
     try { const h = sessionStorage.getItem('back'); sessionStorage.removeItem('back'); if (h && !location.hash) history.replaceState(null, '', h); } catch (e) {}
     // the viewer's "updates" line becomes a mail switch here
     let mail = false; { const {data} = await sb.rpc('my_notify'); mail = !!data; }
-    window.DIARY_FOLLOW = () => `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button></p>`;
+    // config.js: mail stays "soon" until the sender's app password is set
+    const soon = !window.DIARY.mail;
+    window.DIARY_FOLLOW = () => soon ? '<p class="follow mailf"><button type="button" class="mailb soon" disabled>🔔 עדכונים במייל: בקרוב</button></p>' : `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button></p>`;
     // the same switch as a small bell in the trips bar, which stays on top while scrolling the home page
     const bell = document.createElement('button'); bell.type = 'button'; bell.className = 'mailb bell';
-    const paint = msg => { bell.textContent = msg || (mail ? '🔔 ✓' : '🔔 עדכונים'); bell.setAttribute('aria-pressed', mail); bell.title = mail ? 'תקבלו מייל על כל יום חדש. לחיצה מבטלת' : 'לקבל מייל כשיש יום חדש'; bell.setAttribute('aria-label', bell.title); };
+    const paint = msg => { if (soon) { bell.textContent = '🔔 בקרוב'; bell.disabled = true; bell.classList.add('soon'); bell.title = 'עדכונים במייל על ימים חדשים: בקרוב'; bell.setAttribute('aria-label', bell.title); return; } bell.textContent = msg || (mail ? '🔔 ✓' : '🔔 עדכונים'); bell.setAttribute('aria-pressed', mail); bell.title = mail ? 'תקבלו מייל על כל יום חדש. לחיצה מבטלת' : 'לקבל מייל כשיש יום חדש'; bell.setAttribute('aria-label', bell.title); };
     paint(); document.getElementById('nav').append(bell);
     document.addEventListener('click', async e => {
       const b = e.target.closest('.mailb'); if (!b || b.disabled) return; b.disabled = true;
