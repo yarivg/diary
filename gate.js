@@ -59,6 +59,15 @@
     };
     let app; try { app = await get('app.js'); } catch (e) { say('<p>היומן לא נטען. נסו לרענן.</p>' + out); return on('gout', signOut); }
     try { const h = sessionStorage.getItem('back'); sessionStorage.removeItem('back'); if (h && !location.hash) history.replaceState(null, '', h); } catch (e) {}
+    // the viewer's "updates" line becomes a mail switch here
+    let mail = false; { const {data} = await sb.rpc('my_notify'); mail = !!data; }
+    window.DIARY_FOLLOW = () => `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button></p>`;
+    document.addEventListener('click', async e => {
+      const b = e.target.closest('.mailb'); if (!b) return; b.disabled = true;
+      const {error} = await sb.rpc('set_notify', {want: !mail});
+      if (error) { b.disabled = false; b.textContent = 'לא נשמר. ללחוץ כדי לנסות שוב'; return; }
+      mail = !mail; document.querySelectorAll('.mailf').forEach(x => x.outerHTML = window.DIARY_FOLLOW());
+    });
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); };
     document.body.append(s);
@@ -76,7 +85,7 @@
       const n = data.filter(x => x.status === 'pending').length;
       b.textContent = '👥 חברים' + (n ? ` (${n} מחכים)` : ''); b.classList.toggle('new', !!n);
       data.sort((x, y) => ORD[x.status] - ORD[y.status]);
-      d.innerHTML = `<h2>מי קורא את היומן</h2><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}</small></div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
+      d.innerHTML = `<h2>מי קורא את היומן</h2><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}${x.notify ? ' · 🔔' : ''}</small></div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
     };
     const run = async q => { const {error} = await q; await draw(); if (error) d.insertAdjacentHTML('afterbegin', '<p>השינוי לא נשמר. נסה שוב.</p>'); };
     d.onclick = e => {
