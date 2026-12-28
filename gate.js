@@ -16,6 +16,35 @@
   const out = '<button class="glink" id="gout" type="button">להתחבר עם חשבון אחר</button>';
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
 
+  // home-screen shortcut: Android installs from one tap; iPhone has no API for it, so there we show the steps
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), droid = /Android/.test(navigator.userAgent);
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  let ask = null, added = false;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; });
+  const hideInst = () => document.querySelectorAll('.instb,#inst').forEach(x => x.remove());
+  window.addEventListener('appinstalled', () => { added = true; hideInst(); });
+  const canInst = () => (ios || droid) && !standalone() && !added;
+  const seen = () => { try { localStorage.setItem('inst', '1'); } catch (e) {} };
+  async function install() {
+    seen(); document.getElementById('inst')?.remove();
+    if (ask) { const q = ask; ask = null; q.prompt(); await q.userChoice; return; }
+    const d = document.createElement('dialog'); d.id = 'idlg';
+    d.innerHTML = '<h2>היומן במסך הבית</h2><ol>' + (ios
+      ? '<li>לוחצים על כפתור השיתוף של הדפדפן <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg><small>לא רואים אותו? קודם לוחצים על ⋯</small></li><li>בוחרים "הוסף למסך הבית"</li><li>לוחצים "הוסף"</li>'
+      : '<li>פותחים את תפריט הדפדפן ⋮</li><li>בוחרים "הוספה למסך הבית"</li><li>מאשרים</li>') + '</ol><p>בפתיחה הראשונה מהמסך אולי תצטרכו להתחבר שוב.</p><button class="gbtn" type="button">הבנתי</button>';
+    d.onclick = e => { if (e.target === d || e.target.closest('button')) d.close(); };
+    d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+  }
+  document.addEventListener('click', e => { if (e.target.closest('.instb,#inst .gbtn')) install(); else if (e.target.closest('#inst .x')) { seen(); document.getElementById('inst').remove(); } });
+  const instBtn = () => canInst() ? '<button type="button" class="instb">📱 להוסיף למסך הבית</button>' : '';
+  function instBar() {
+    let was; try { was = localStorage.getItem('inst'); } catch (e) {}
+    if (was || !canInst()) return;
+    const b = document.createElement('div'); b.id = 'inst'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'הוספה למסך הבית');
+    b.innerHTML = '<img src="icon-180.png" alt="" width="48" height="48"><div><b>היומן כמו אפליקציה</b><small>קיצור דרך במסך הבית</small></div><button class="gbtn" type="button">להוסיף</button><button class="x" type="button" aria-label="סגירה">✕</button>';
+    document.body.append(b);
+  }
+
   async function start() {
     const {data: {session}} = await sb.auth.getSession();
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
@@ -63,7 +92,7 @@
     let mail = false; { const {data} = await sb.rpc('my_notify'); mail = !!data; }
     // config.js: mail stays "soon" until the sender's app password is set
     const soon = !window.DIARY.mail;
-    window.DIARY_FOLLOW = () => soon ? '<p class="follow mailf"><button type="button" class="mailb soon" disabled>🔔 עדכונים במייל: בקרוב</button></p>' : `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button></p>`;
+    window.DIARY_FOLLOW = () => soon ? '<p class="follow mailf"><button type="button" class="mailb soon" disabled>🔔 עדכונים במייל: בקרוב</button>' + instBtn() + '</p>' : `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button>${instBtn()}</p>`;
     // the same switch as a small bell in the trips bar, which stays on top while scrolling the home page
     const bell = document.createElement('button'); bell.type = 'button'; bell.className = 'mailb bell';
     const paint = msg => { if (soon) { bell.textContent = '🔔 בקרוב'; bell.disabled = true; bell.classList.add('soon'); bell.title = 'עדכונים במייל על ימים חדשים: בקרוב'; bell.setAttribute('aria-label', bell.title); return; } bell.textContent = msg || (mail ? '🔔 ✓' : '🔔 עדכונים'); bell.setAttribute('aria-pressed', mail); bell.title = mail ? 'תקבלו מייל על כל יום חדש. לחיצה מבטלת' : 'לקבל מייל כשיש יום חדש'; bell.setAttribute('aria-label', bell.title); };
@@ -76,7 +105,7 @@
       paint(b === bell ? (mail ? 'נרשמתם ✓' : 'בוטל') : ''); if (b === bell) setTimeout(() => paint(), 2200);
     });
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
-    s.onload = () => { gate.remove(); document.body.classList.remove('locked'); };
+    s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
     document.body.append(s);
     if (owner) people();
   }

@@ -22,3 +22,10 @@ body.locked>:not(#gate){display:none!important}
 #nav .bell{flex:none;margin:0 6px;min-height:44px;padding:6px 14px;border:1px solid #f3e6cf80;background:none;color:var(--sand);opacity:1;white-space:nowrap}
 #nav .bell[aria-pressed=true]{background:var(--sand);color:#123c44}
 .mailb.soon,#nav .bell.soon{border-style:dashed;opacity:.7;cursor:default}
+.mailf{display:flex;flex-wrap:wrap;gap:8px}
+.instb{min-height:44px;padding:8px 18px;border:1px solid var(--sand);border-radius:999px;background:var(--sand);color:#123c44;font:600 15px Heebo,sans-serif;cursor:pointer}
+#inst{position:fixed;inset-inline:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:70;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);font-family:Heebo,sans-serif;box-shadow:0 8px 28px #0005}
+#inst img{border-radius:11px}#inst div{flex:1;min-width:0;line-height:1.35}#inst small{display:block;color:var(--mute);font-size:14px}
+#inst .gbtn{min-height:44px;padding:4px 16px;font-size:16px}#inst .x{width:44px;min-height:44px;margin-inline-end:-8px;border:0;background:none;color:var(--mute);font-size:18px;cursor:pointer}
+#idlg{width:min(420px,calc(100vw - 32px));box-sizing:border-box;border:1px solid var(--line);border-radius:16px;padding:22px;background:var(--bg);color:var(--ink);font:17px/1.6 Heebo,sans-serif}
+#idlg::backdrop{background:#0008}#idlg h2{margin:0 0 10px;font-size:22px}#idlg ol{margin:0;padding-inline-start:22px}#idlg li{margin:8px 0}#idlg svg{vertical-align:-4px}#idlg small,#idlg p{display:block;color:var(--mute);font-size:15px}
