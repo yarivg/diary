@@ -20,7 +20,7 @@
     const {data: {session}} = await sb.auth.getSession();
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     if (!session) {
-      say('<p>היומן פתוח לחברים. מתחברים עם Google, וזהו.</p><button class="gbtn" id="gin" type="button">התחברות עם Google</button><a class="glink" href="privacy.html">פרטיות</a>');
+      say('<p>תתחברו עם Google, תבקשו הרשאה ותשלחו לי הודעה.<br>אני אוסיף אתכם, ואפשר להתחיל לקרוא.</p><button class="gbtn" id="gin" type="button">התחברות עם Google</button><a class="glink" href="privacy.html">פרטיות</a>');
       return on('gin', signIn);
     }
     const me = lower(session.user.email), {data: owner} = await sb.rpc('is_owner');
@@ -28,7 +28,7 @@
       const {data, error} = await sb.from('people').select('status').eq('email', me).maybeSingle();
       if (error) { say('<p>משהו השתבש. נסו לרענן.</p>' + out); return on('gout', signOut); }
       if (!data) {
-        say(`<p>התחברת כ-<bdi>${esc(me)}</bdi>.<br>עוד אין לך גישה ליומן.</p><button class="gbtn" id="gask" type="button">בקשת גישה</button>${out}`);
+        say(`<p>התחברת כ-<bdi>${esc(me)}</bdi>.<br>עוד אין לכם הרשאה ליומן.</p><button class="gbtn" id="gask" type="button">לבקש הרשאה</button>${out}`);
         on('gout', signOut);
         return on('gask', async () => {
           const {error: e} = await sb.from('people').insert({email: me, name: (session.user.user_metadata?.full_name || '').slice(0, 120), status: 'pending'});
@@ -37,7 +37,7 @@
         });
       }
       if (data.status !== 'approved') {
-        say(`<p>הבקשה שלך נשלחה.<br>כתבו ליריב בוואטסאפ שהוא יאשר, ואז רעננו את הדף.</p>${out}`);
+        say(`<p>הבקשה נשלחה!<br>עכשיו תשלחו לי הודעה, אני אוסיף אתכם, ואז תרעננו את הדף.</p>${out}`);
         return on('gout', signOut);
       }
     }
