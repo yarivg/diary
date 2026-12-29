@@ -79,6 +79,7 @@ body.tripv #hero .wrap{padding-block:34px 26px}
 
 /* inside a trip: a document with an outline, no trip switcher */
 body.tripv #nav{display:none}
+#hero .pplb{display:block;width:fit-content;margin:16px 0;min-height:46px;padding:8px 20px;border:1px solid var(--sand);border-radius:999px;background:#0003;color:var(--sand);font:700 16px Heebo,sans-serif;cursor:pointer}#hero .pplb:hover{background:var(--sand);color:var(--sea)}
 body.ppl #map{display:none}body.ppl #hero .wrap{grid-template-columns:1fr;min-height:0;padding-block:24px}
 .pchips{display:flex;gap:8px;padding:18px 0 12px}.pchips button{flex:none;min-height:44px;padding:6px 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
 .pchips button[aria-pressed=true]{background:var(--sea);color:var(--sand);border-color:var(--sea)}.pchips .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:7px}
@@ -133,6 +134,15 @@ body.editing .dday .dhd h3{cursor:text}
 .dnext{display:block;margin:18px auto 4px;border-color:var(--c);color:var(--c)}
 .dday.shut .dnext{display:none}
 @media print{#dbar,.dnext{display:none!important}}
+
+/* deep in a page: back to the top or to the main screen in one tap; the full-screen reader and dialogs cover it */
+#gonav{position:fixed;left:18px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:13;display:flex;flex-direction:column;gap:8px}
+#gonav[hidden],#gonav button[hidden],body.tocon #gonav{display:none}
+#gonav button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:48px;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font:700 15px Heebo,sans-serif;box-shadow:0 6px 18px #0004;cursor:pointer}
+#gonav button:hover{border-color:var(--acc)}
+#gonav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:759px){#gonav button{padding:0;width:48px}#gonav span{display:none}}
+@media print{#gonav{display:none!important}}
 
 /* trip pages: the map never sits on top of the cover photo */
 body.tripv #hero #map{display:none}
@@ -387,6 +397,10 @@ footer{color:var(--mute);font-size:14px;padding:40px 0 60px;text-align:center}
   <button data-m="read" role="radio" aria-checked="true">📖 קריאה</button>
   <button data-m="comment" role="radio" aria-checked="false" hidden>💬 הערה</button>
   <button data-m="edit" role="radio" aria-checked="false" hidden>✎ עריכה</button>
+</div>
+<div id="gonav" data-uncommentable hidden>
+  <button class="gt" type="button" aria-label="חזרה לראש העמוד" title="חזרה לראש העמוד"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg><span>למעלה</span></button>
+  <button class="gh" type="button" aria-label="למסך הראשי" title="למסך הראשי"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>למסך הראשי</span></button>
 </div>
 <div id="svst" role="status" aria-live="polite"></div>
 <div id="rd" role="dialog" aria-modal="true" aria-label="קריאת יום"><div class="rdbar"><button class="rx" type="button">✕ סגירה</button><span class="rdloc"></span><span class="rdn" dir="ltr"></span></div><div class="rdprog"><i></i></div><div class="rdsc"><article></article></div><div class="rdnav"><button class="rp" type="button"></button><button class="rn" type="button"></button></div></div>
