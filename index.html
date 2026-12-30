@@ -101,14 +101,11 @@ body.tripv #hero h1{font-size:clamp(30px,4vw,44px)}
 .dday .dopen:hover{color:var(--ink);border-color:var(--c)}
 .days{display:block}
 .toc [data-k].cur{background:var(--card);color:var(--c);opacity:1;font-weight:700;box-shadow:inset -3px 0 0 var(--c)}
-.tocbtn{display:none}
 @media(max-width:759px){
-  .tocbtn{display:block;position:fixed;bottom:18px;right:18px;z-index:60;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:10px 16px;font:700 15px Heebo,sans-serif;box-shadow:0 6px 18px #0004}
-  body.tocon .tside{display:block;position:fixed;inset:auto 12px 76px 12px;max-height:62vh;overflow:auto;z-index:59;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:6px 14px 12px;box-shadow:0 10px 30px #0006}
+  body.tocon .tside{display:block;position:fixed;inset:auto 12px calc(70px + env(safe-area-inset-bottom)) 12px;max-height:62vh;overflow:auto;z-index:59;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:6px 14px 12px;box-shadow:0 10px 30px #0006}
   body.tocon .tside .mapslot{display:none}
 }
 
-.statbtn{position:fixed;bottom:18px;right:18px;z-index:60;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:10px 16px;font:700 15px Heebo,sans-serif;box-shadow:0 6px 18px #0004;cursor:pointer}
 .stats{position:fixed;top:0;bottom:0;right:0;width:min(560px,100vw);z-index:70;background:var(--bg);border-inline-start:1px solid var(--line);box-shadow:0 0 40px #0006;overflow:auto;padding:18px 22px 40px}
 .stats .sec{margin-top:10px}
 .stats .statx{position:sticky;top:0;float:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;min-height:40px;padding:4px 14px;cursor:pointer}
@@ -135,14 +132,37 @@ body.editing .dday .dhd h3{cursor:text}
 .dday.shut .dnext{display:none}
 @media print{#dbar,.dnext{display:none!important}}
 
-/* deep in a page: back to the top or to the main screen in one tap; the full-screen reader and dialogs cover it */
-#gonav{position:fixed;left:18px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:13;display:flex;flex-direction:column;gap:8px}
-#gonav[hidden],#gonav button[hidden],body.tocon #gonav{display:none}
-#gonav button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:48px;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font:700 15px Heebo,sans-serif;box-shadow:0 6px 18px #0004;cursor:pointer}
-#gonav button:hover{border-color:var(--acc)}
-#gonav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-@media(max-width:759px){#gonav button{padding:0;width:48px}#gonav span{display:none}}
-@media print{#gonav{display:none!important}}
+/* every floating control lives in one bar at the bottom, so none of them covers a button or a line of text.
+   Very wide trip pages have an empty left margin, and there the same controls stand in it instead. */
+#dock{--dh:60px;position:fixed;inset-inline:0;bottom:0;z-index:13;display:flex;justify-content:center;gap:4px;box-sizing:border-box;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 16px #0002}
+#dock:not(:has(>:not([hidden]):not(#modes)),:has(#modes:not([hidden]))){display:none}
+#dock [hidden]{display:none}
+#dock button{position:static;flex:0 1 auto;min-width:0;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 16px;border:0;border-radius:12px;background:none;box-shadow:none;color:var(--ink);font:600 15px/1.2 Heebo,sans-serif;white-space:nowrap;cursor:pointer}
+#dock button:hover{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+#dock button:disabled{opacity:.35;cursor:default;background:none}
+#dock i{font-style:normal;font-size:18px;line-height:1}
+#dock svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#dock #modes{display:flex;gap:4px;min-width:0}
+#dock #modes[hidden]{display:none}
+#dock #modes button[aria-checked=true]{background:var(--acc);color:#fff}
+body.docked{padding-bottom:calc(61px + env(safe-area-inset-bottom))}
+@media(min-width:760px){#dock .dtoc{display:none}}
+@media(max-width:759px){
+  #dock{justify-content:space-around;gap:0;padding-inline:4px}
+  #dock #modes{gap:0;flex:0 3 auto}
+  #dock button{flex-direction:column;gap:3px;padding:4px 9px;font-size:12px}
+}
+@media(min-width:1580px){
+  body.tripv:not(.rdopen) #dock{inset-inline:auto;left:14px;bottom:14px;flex-direction:column;gap:6px;width:150px;padding:6px;border:1px solid var(--line);border-radius:18px;box-shadow:0 6px 18px #0003}
+  body.tripv:not(.rdopen) #dock #modes{flex-direction:column}
+  body.tripv:not(.rdopen) #dock button{justify-content:flex-start}
+  body.tripv.docked:not(.rdopen){padding-bottom:0}
+}
+/* the full-screen reader has its own previous/next buttons: only the reading mode stays, below it */
+body.rdopen #dock>:not(#modes){display:none}
+body.rdopen #dock:has(#modes[hidden]){display:none}
+body.rdopen:has(#modes:not([hidden])) #rd{bottom:calc(61px + env(safe-area-inset-bottom))}
+@media print{#dock{display:none!important}}
 
 /* trip pages: the map never sits on top of the cover photo */
 body.tripv #hero #map{display:none}
@@ -298,7 +318,7 @@ body.tripv #hero #map{display:none}
 #rd{position:fixed;inset:0;z-index:15;background:var(--bg);display:none;flex-direction:column}
 #rd.on{display:flex}
 body.rdopen{overflow:hidden}
-body.rdopen #modes{bottom:86px}body.rdopen #svst{bottom:150px}
+body.rdopen #svst{bottom:150px}
 #rd .rdbar{display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--card)}
 #rd .rx{border:1px solid var(--line);background:none;color:var(--ink);border-radius:999px;padding:6px 14px;min-height:44px}
 #rd .rdloc{flex:1;min-width:0;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -323,11 +343,6 @@ details.day .md{padding:0 16px 14px 16px}
 .add{background:var(--card);border:2px dashed var(--c);border-radius:14px;padding:18px;margin:30px 0;max-width:46em}
 .add h3{font-size:22px;margin-bottom:6px}
 .add code{background:var(--line);padding:2px 6px;border-radius:5px}
-#modes{position:fixed;bottom:18px;left:18px;z-index:9999;pointer-events:auto;display:flex;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:999px;box-shadow:0 6px 18px #0005}
-#modes button{border:0;background:none;color:var(--ink);border-radius:999px;padding:10px 16px;min-height:46px;font:700 15px Heebo,sans-serif;cursor:pointer;pointer-events:auto}
-#modes button:hover{background:color-mix(in srgb,var(--acc) 18%,transparent)}
-#modes button[aria-checked=true]:hover{background:var(--acc)}
-#modes button[aria-checked=true]{background:var(--acc);color:#fff}
 body.commenting #main .md ::selection{background:color-mix(in srgb,var(--acc) 40%,transparent)}
 #cbtn{position:absolute;z-index:15;background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:8px 16px;min-height:40px;font:700 15px Heebo,sans-serif;box-shadow:0 4px 14px #0004}
 .hint{color:var(--mute);font-size:14px;align-self:center}
@@ -393,14 +408,16 @@ body:not(.editing) .ch.fold>:not(.hd){display:none}
 footer{color:var(--mute);font-size:14px;padding:40px 0 60px;text-align:center}
 </style>
 
-<div id="modes" role="radiogroup" aria-label="מצב" data-uncommentable hidden>
-  <button data-m="read" role="radio" aria-checked="true">📖 קריאה</button>
-  <button data-m="comment" role="radio" aria-checked="false" hidden>💬 הערה</button>
-  <button data-m="edit" role="radio" aria-checked="false" hidden>✎ עריכה</button>
-</div>
-<div id="gonav" data-uncommentable hidden>
-  <button class="gt" type="button" aria-label="חזרה לראש העמוד" title="חזרה לראש העמוד"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg><span>למעלה</span></button>
-  <button class="gh" type="button" aria-label="למסך הראשי" title="למסך הראשי"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>למסך הראשי</span></button>
+<div id="dock" data-uncommentable>
+  <button class="dtoc" type="button" aria-label="רשימת הימים" hidden><i aria-hidden="true">☰</i><span>ימים</span></button>
+  <button class="gt" type="button" aria-label="חזרה לראש העמוד" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg><span>למעלה</span></button>
+  <button class="gh" type="button" aria-label="למסך הראשי" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>ראשי</span></button>
+  <button class="dstat" type="button" hidden><i aria-hidden="true">📊</i><span>סטטיסטיקות</span></button>
+  <div id="modes" role="radiogroup" aria-label="מצב" hidden>
+    <button data-m="read" role="radio" aria-checked="true"><i aria-hidden="true">📖</i><span>קריאה</span></button>
+    <button data-m="comment" role="radio" aria-checked="false" hidden><i aria-hidden="true">💬</i><span>הערה</span></button>
+    <button data-m="edit" role="radio" aria-checked="false" hidden><i aria-hidden="true">✎</i><span>עריכה</span></button>
+  </div>
 </div>
 <div id="svst" role="status" aria-live="polite"></div>
 <div id="rd" role="dialog" aria-modal="true" aria-label="קריאת יום"><div class="rdbar"><button class="rx" type="button">✕ סגירה</button><span class="rdloc"></span><span class="rdn" dir="ltr"></span></div><div class="rdprog"><i></i></div><div class="rdsc"><article></article></div><div class="rdnav"><button class="rp" type="button"></button><button class="rn" type="button"></button></div></div>

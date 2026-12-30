@@ -107,19 +107,52 @@
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
     document.body.append(s);
-    if (owner) people();
+    if (owner) { updates(); people(); }
+  }
+
+  // the owner decides when readers get a mail: pick days, add a few words, try it on yourself, send
+  function updates() {
+    const b = document.createElement('button'), d = document.createElement('dialog'); b.id = 'ubtn'; b.type = 'button'; b.innerHTML = '<i aria-hidden="true">📣</i><span>עדכון</span>'; b.setAttribute('aria-label', 'לשלוח עדכון לחברים'); d.id = 'udlg';
+    document.getElementById('dock').append(b); document.body.append(d);
+    const call = async body => { const {data, error} = await sb.functions.invoke('notify', {body}); if (!error) return data; let m = ''; try { m = (await error.context.json()).error; } catch (e) {} throw new Error(m); };
+    const WHY = {'no password': 'חסרה סיסמת האפליקציה של Gmail.', 'gmail refused the password': 'Gmail לא קיבל את הסיסמה. צריך ליצור חדשה.', 'no readers': 'עוד אף אחד לא נרשם לעדכונים.'};
+    const paint = n => { b.querySelector('span').textContent = 'עדכון' + (n ? ` (${n})` : ''); };
+    const state = async () => { const x = await call({action: 'status'}); paint(x.days.filter(y => !y.sent).length); return x; };
+    const draw = async () => {
+      d.innerHTML = '<h2>עדכון לחברים</h2><p>טוען…</p>'; if (!d.open) d.showModal();
+      let x; try { x = await state(); } catch (e) { d.innerHTML = '<h2>עדכון לחברים</h2><p>לא נטען. נסה שוב.</p><button class="ucl" type="button">סגירה</button>'; return; }
+      const who = x.readers === 1 ? 'לחבר אחד' : `ל-${x.readers} חברים`, days = x.days.slice(-14).reverse();
+      d.innerHTML = `<h2>עדכון לחברים</h2><p>המייל יוצא רק כשאתה שולח, ורק למי שנרשם. יש בו את הכותרת וקישור, בלי הסיפור.</p><form><fieldset><legend>על אילו ימים?</legend>${days.map(y => `<label><input type="checkbox" value="${esc(y.key)}"${y.sent ? '' : ' checked'}><span>${esc(y.title)}${y.sent ? '<small>לא חדש</small>' : ''}</span></label>`).join('')}</fieldset><label class="unote">כמה מילים ממך (לא חובה)<textarea rows="3" maxlength="600"></textarea></label><p class="ust" role="status">${x.readers ? '' : 'עוד אף אחד לא נרשם לעדכונים.'}</p><div class="uact"><button class="ut" type="button">לשלוח ניסיון אליי</button><button class="gbtn" type="submit"${x.readers ? '' : ' disabled'}>לשלוח ${who}</button></div></form><button class="ucl" type="button">סגירה</button>`;
+      const f = d.querySelector('form'), st = d.querySelector('.ust'), go = f.querySelector('.gbtn'), label = go.textContent; let sure = false;
+      const calm = () => { sure = false; go.textContent = label; };
+      const send = async action => {
+        const keys = [...f.querySelectorAll('input:checked')].map(i => i.value); if (!keys.length) { st.textContent = 'צריך לבחור לפחות יום אחד.'; return calm(); }
+        // the second tap is the confirmation: a mail to everyone cannot be taken back
+        if (action === 'send' && !sure) { sure = true; go.textContent = 'בטוח? ללחוץ שוב לשליחה'; return; }
+        const bs = f.querySelectorAll('button'); bs.forEach(z => z.disabled = true); st.textContent = 'שולח…';
+        try {
+          const o = await call({action, keys, note: f.querySelector('textarea').value});
+          st.textContent = action === 'test' ? 'נשלח אליך. תבדוק את המייל.' : `נשלח ${o.mailed === 1 ? 'לחבר אחד' : `ל-${o.mailed} חברים`} ✓${o.failed ? ` (${o.failed} לא נשלחו)` : ''}`;
+          if (action === 'send') { state().catch(() => {}); go.textContent = label; f.querySelector('.ut').disabled = false; return; }
+        } catch (e) { st.textContent = WHY[e.message] || 'השליחה לא הצליחה. נסה שוב.'; }
+        calm(); f.querySelector('.ut').disabled = false; go.disabled = !x.readers;
+      };
+      f.onsubmit = e => { e.preventDefault(); send('send'); }; f.querySelector('.ut').onclick = () => { calm(); send('test'); }; f.addEventListener('change', calm);
+    };
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('.ucl')) d.close(); });
+    b.onclick = draw; state().catch(() => {});
   }
 
   // the owner's list: approve, remove, or add an address in advance
   function people() {
     const b = document.createElement('button'), d = document.createElement('dialog'); b.id = 'pbtn'; b.type = 'button'; d.id = 'pdlg';
-    document.body.append(b, d);
+    document.getElementById('dock').append(b); document.body.append(d);
     const LAB = {pending: 'מחכה לאישור', approved: 'יש גישה', declined: 'נדחה'}, ORD = {pending: 0, approved: 1, declined: 2};
     const draw = async () => {
       const {data, error} = await sb.from('people').select('*').order('asked_at', {ascending: false});
-      if (error) { b.textContent = '👥 שגיאה'; return; }
+      if (error) { b.innerHTML = '<i aria-hidden="true">👥</i><span>שגיאה</span>'; return; }
       const n = data.filter(x => x.status === 'pending').length;
-      b.textContent = '👥 חברים' + (n ? ` (${n} מחכים)` : ''); b.classList.toggle('new', !!n);
+      b.innerHTML = `<i aria-hidden="true">👥</i><span>חברים${n ? ` (${n})` : ''}</span>`; b.setAttribute('aria-label', 'חברים' + (n ? `, ${n} מחכים לאישור` : '')); b.classList.toggle('new', !!n);
       data.sort((x, y) => ORD[x.status] - ORD[y.status]);
       d.innerHTML = `<h2>מי קורא את היומן</h2><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}${x.notify ? ' · 🔔' : ''}</small></div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
     };
