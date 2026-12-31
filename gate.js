@@ -111,7 +111,60 @@
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
     document.body.append(s);
+    comments(owner);
     if (owner) { updates(); people(); }
+  }
+
+  // comments under each day, for everyone who can read. One switch hides or shows them all, remembered in this browser
+  function comments(owner) {
+    const ST = {}; let off = false; try { off = localStorage.getItem('cmoff') === '1'; } catch (e) {}
+    const tripNow = () => (location.hash.match(/^#trip-([\w-]+)/) || [])[1];
+    const when = s => new Date(s).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+    const FORM = (p, ph) => `<form class="cmf" data-p="${p || ''}"><textarea rows="3" maxlength="2000" dir="auto" required placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button></div><p class="cmst" role="status"></p></form>`;
+    const one = c => `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time>${when(c.created_at)}</time></p><p class="cmb" dir="auto">${esc(c.body)}</p><p class="cma"><button type="button" class="cmr">להגיב</button>${c.mine || owner ? '<button type="button" class="cmd">למחוק</button>' : ''}</p></div>`;
+    const draw = el => {
+      const all = (ST[el.dataset.t] || []).filter(c => c.day === el.dataset.day), n = all.length ? ` (${all.length})` : '';
+      el.classList.toggle('off', off);
+      el.innerHTML = off ? `<button type="button" class="cmx">💬 להציג תגובות${n}</button>`
+        : `<div class="cmh"><h4>💬 תגובות${n}</h4><button type="button" class="cmx">להסתיר תגובות</button></div>${all.filter(c => !c.parent).map(c => `<div class="cmt">${one(c)}<div class="cmrs">${all.filter(r => r.parent === c.id).map(one).join('')}</div></div>`).join('')}<button type="button" class="cmn">${all.length ? 'לכתוב תגובה' : 'לכתוב תגובה ראשונה'}</button>`;
+    };
+    const each = f => document.querySelectorAll('.cms').forEach(f);
+    const load = async t => { const {data, error} = await sb.rpc('get_comments', {t}); if (!error) { ST[t] = data; each(el => { if (el.dataset.t === t) draw(el); }); } return !error; };
+    const mount = () => {
+      const t = tripNow(); if (!t) return;
+      let fresh = false;
+      document.querySelectorAll('#main .dday[data-sid],#rd article[data-sid]').forEach(h => {
+        if (h.querySelector(':scope > .cms')) return;
+        const el = document.createElement('section'); el.className = 'cms'; el.dataset.t = t; el.dataset.day = h.dataset.sid; el.setAttribute('aria-label', 'תגובות');
+        h.insertBefore(el, h.querySelector(':scope > .dnext')); draw(el); fresh = true;
+      });
+      if (fresh && !ST[t]) { ST[t] = []; load(t); }
+    };
+    const ob = new MutationObserver(mount); ['main', 'rd'].forEach(i => ob.observe(document.getElementById(i), {childList: true, subtree: true})); mount();
+    // back to the tab: bring new comments, unless something is being written
+    document.addEventListener('visibilitychange', () => { const t = tripNow(); if (!document.hidden && t && ST[t] && ![...document.querySelectorAll('.cmf textarea')].some(x => x.value.trim())) load(t); });
+    document.addEventListener('click', async e => {
+      const b = e.target.closest('.cms button'); if (!b) return;
+      const el = b.closest('.cms'), t = el.dataset.t;
+      if (b.classList.contains('cmx')) {
+        const y = b.getBoundingClientRect().top; off = !off; try { localStorage.setItem('cmoff', off ? '1' : ''); } catch (x) {}
+        each(draw); const nb = el.querySelector('.cmx'); (el.closest('.rdsc') || window).scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({preventScroll: true});
+      } else if (b.classList.contains('cmn')) { b.insertAdjacentHTML('afterend', FORM('', 'מה רצית להגיד?')); b.hidden = true; el.querySelector('.cmn + .cmf textarea').focus(); }
+      else if (b.classList.contains('cmr')) { const th = b.closest('.cmt'); th.querySelector('.cmf')?.remove(); th.insertAdjacentHTML('beforeend', FORM(b.closest('.cm').dataset.id, 'תגובה ל' + esc(b.closest('.cm').querySelector('b').textContent))); th.querySelector('.cmf textarea').focus(); }
+      else if (b.classList.contains('cmc')) { const f = b.closest('form'); if (f.previousElementSibling?.classList.contains('cmn')) f.previousElementSibling.hidden = false; f.remove(); }
+      else if (b.classList.contains('cmd')) {
+        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'בטוח? ללחוץ שוב'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'למחוק'; } }, 4000); return; }
+        b.disabled = true; const {error} = await sb.rpc('del_comment', {i: +b.closest('.cm').dataset.id}); if (error || !await load(t)) { b.disabled = false; b.textContent = 'לא נמחק, נסו שוב'; }
+      }
+    });
+    document.addEventListener('submit', async e => {
+      const f = e.target.closest?.('.cmf'); if (!f) return; e.preventDefault();
+      const el = f.closest('.cms'), st = f.querySelector('.cmst'), go = f.querySelector('.gbtn'), b = f.querySelector('textarea').value.trim(); if (!b) return;
+      go.disabled = true; st.textContent = 'שולח…';
+      const {error} = await sb.rpc('add_comment', {t: el.dataset.t, d: el.dataset.day, p: +f.dataset.p || null, b});
+      if (error) { go.disabled = false; st.textContent = /slow/.test(error.message) ? 'הרבה תגובות בזמן קצר. נסו שוב בעוד שעה.' : 'התגובה לא נשלחה. נסו שוב.'; return; }
+      if (!await load(el.dataset.t)) st.textContent = 'נשלח ✓ רעננו כדי לראות.';
+    });
   }
 
   // the owner decides when a new day opens to friends, and whether a mail goes out with it
