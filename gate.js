@@ -62,6 +62,7 @@
         return on('gask', async () => {
           const {error: e} = await sb.from('people').insert({email: me, name: (session.user.user_metadata?.full_name || '').slice(0, 120), status: 'pending'});
           if (e) return say('<p>הבקשה לא נשלחה. נסו לרענן.</p>');
+          sb.functions.invoke('notify', {body: {action: 'asked'}}).catch(() => {});  // mails Yariv; the request is saved either way
           start();
         });
       }
