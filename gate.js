@@ -111,7 +111,7 @@
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
     document.body.append(s);
-    comments(owner);
+    if (owner || window.DIARY.comments) comments(owner);  // config.js: until it is on, only the owner sees comments
     if (owner) { updates(); people(); }
   }
 
