@@ -120,7 +120,11 @@
     const paint = n => { b.querySelector('span').textContent = 'עדכון' + (n ? ` (${n})` : ''); };
     // a style rule, not a class: the viewer redraws the days and would drop the class
     const tag = document.createElement('style'); document.head.append(tag);
-    const mark = days => { tag.textContent = days.length ? days.map(y => `#d-${CSS.escape(y.key.split('/')[1])} .dtt h3::after`).join() + "{content:'עוד לא נשלח לחברים';display:block;width:fit-content;margin-top:8px;padding:3px 12px;border-radius:999px;background:#c2410c;color:#fff;font:700 13px/1.6 Heebo,sans-serif}" : ''; };
+    const mark = days => {
+      const ids = days.map(y => CSS.escape(y.key.split('/')[1])), pill = 'display:block;width:fit-content;border-radius:999px;background:#c2410c;color:#fff;';
+      tag.textContent = ids.length ? ids.map(i => `#d-${i} .dtt h3::after`).join() + `{content:'עוד לא נשלח לחברים';${pill}margin-top:8px;padding:3px 12px;font:700 13px/1.6 Heebo,sans-serif}`
+        + ids.map(i => `.toc [data-d=${i}]::after`).join() + `{content:'לא נשלח';${pill}margin-top:3px;padding:1px 9px;font:700 11.5px/1.6 Heebo,sans-serif}` : '';
+    };
     const state = async () => { const x = await call({action: 'status'}), wait = x.days.filter(y => !y.sent); paint(wait.length); mark(wait); return x; };
     const draw = async () => {
       d.innerHTML = '<h2>עדכון לחברים</h2><p>טוען…</p>'; if (!d.open) d.showModal();
