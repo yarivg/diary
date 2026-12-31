@@ -118,7 +118,10 @@
     const call = async body => { const {data, error} = await sb.functions.invoke('notify', {body}); if (!error) return data; let m = ''; try { m = (await error.context.json()).error; } catch (e) {} throw new Error(m); };
     const WHY = {'no password': 'חסרה סיסמת האפליקציה של Gmail.', 'gmail refused the password': 'Gmail לא קיבל את הסיסמה. צריך ליצור חדשה.', 'no readers': 'עוד אף אחד לא נרשם לעדכונים.'};
     const paint = n => { b.querySelector('span').textContent = 'עדכון' + (n ? ` (${n})` : ''); };
-    const state = async () => { const x = await call({action: 'status'}); paint(x.days.filter(y => !y.sent).length); return x; };
+    // a style rule, not a class: the viewer redraws the days and would drop the class
+    const tag = document.createElement('style'); document.head.append(tag);
+    const mark = days => { tag.textContent = days.length ? days.map(y => `#d-${CSS.escape(y.key.split('/')[1])} .dtt h3::after`).join() + "{content:'עוד לא נשלח לחברים';display:block;width:fit-content;margin-top:8px;padding:3px 12px;border-radius:999px;background:#c2410c;color:#fff;font:700 13px/1.6 Heebo,sans-serif}" : ''; };
+    const state = async () => { const x = await call({action: 'status'}), wait = x.days.filter(y => !y.sent); paint(wait.length); mark(wait); return x; };
     const draw = async () => {
       d.innerHTML = '<h2>עדכון לחברים</h2><p>טוען…</p>'; if (!d.open) d.showModal();
       let x; try { x = await state(); } catch (e) { d.innerHTML = '<h2>עדכון לחברים</h2><p>לא נטען. נסה שוב.</p><button class="ucl" type="button">סגירה</button>'; return; }
