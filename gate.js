@@ -99,16 +99,22 @@
     // config.js: mail stays "soon" until the sender's app password is set
     const soon = !window.DIARY.mail;
     window.DIARY_FOLLOW = () => soon ? '<p class="follow mailf"><button type="button" class="mailb soon" disabled>🔔 עדכונים במייל: בקרוב</button>' + instBtn() + '</p>' : `<p class="follow mailf"><button type="button" class="mailb" aria-pressed="${mail}">${mail ? '🔔 תקבלו מייל על כל יום חדש · לביטול' : '🔔 לקבל מייל כשיש יום חדש'}</button>${instBtn()}</p>`;
-    // the same switch as a small bell in the trips bar, which stays on top while scrolling the home page
-    const bell = document.createElement('button'); bell.type = 'button'; bell.className = 'mailb bell';
-    const paint = msg => { if (soon) { bell.textContent = '🔔 בקרוב'; bell.disabled = true; bell.classList.add('soon'); bell.title = 'עדכונים במייל על ימים חדשים: בקרוב'; bell.setAttribute('aria-label', bell.title); return; } bell.textContent = msg || (mail ? '🔔 ✓' : '🔔 עדכונים'); bell.setAttribute('aria-pressed', mail); bell.title = mail ? 'תקבלו מייל על כל יום חדש. לחיצה מבטלת' : 'לקבל מייל כשיש יום חדש'; bell.setAttribute('aria-label', bell.title); };
-    paint(); document.getElementById('nav').append(bell);
+    // who has not signed up yet also gets it in the bottom bar on every page, and after the last day of the live trip
+    const bell = document.createElement('button'); bell.type = 'button'; bell.id = 'belbtn'; bell.className = 'mailb'; bell.innerHTML = '<i aria-hidden="true">🔔</i><span></span>'; bell.title = 'לקבל מייל כשיש יום חדש'; document.getElementById('dock').append(bell);
+    const paint = msg => { bell.querySelector('span').textContent = msg || 'עדכונים'; bell.setAttribute('aria-label', msg || bell.title); bell.hidden = soon || (mail && !msg); };
+    const end = () => {
+      if (document.querySelector('.mailend.done')) return; const last = !soon && !mail && document.querySelector('#hero .mailf') && [...document.querySelectorAll('#main .dday')].at(-1), old = document.querySelector('.mailend');
+      if (!last) return old?.remove(); if (old?.previousElementSibling === last) return; old?.remove();
+      const c = document.createElement('div'); c.className = 'mailend'; c.innerHTML = '<p><b>זהו, בינתיים.</b> רוצים לדעת כשעולה יום חדש?</p><button type="button" class="mailb">🔔 לקבל מייל</button>'; last.after(c);
+    };
+    paint(); new MutationObserver(end).observe(document.getElementById('main'), {childList: true, subtree: true});
     document.addEventListener('click', async e => {
       const b = e.target.closest('.mailb'); if (!b || b.disabled) return; b.disabled = true;
       const {error} = await sb.rpc('set_notify', {want: !mail}); b.disabled = false;
-      if (error) { b.textContent = 'לא נשמר, נסו שוב'; return; }
+      if (error) { (b.querySelector('span') || b).textContent = 'לא נשמר, נסו שוב'; return; }
       mail = !mail; document.querySelectorAll('.mailf').forEach(x => x.outerHTML = window.DIARY_FOLLOW());
-      paint(b === bell ? (mail ? 'נרשמתם ✓' : 'בוטל') : ''); if (b === bell) setTimeout(() => paint(), 2200);
+      const card = b.closest('.mailend'); if (card && mail) { card.innerHTML = '<p role="status">נרשמתם ✓ נשלח לכם מייל כשיעלה יום חדש.</p>'; card.className = 'mailend done'; }
+      paint(b === bell && mail ? 'נרשמתם ✓' : ''); if (!bell.hidden && mail) setTimeout(() => paint(), 2500); if (!card) end();
     });
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
@@ -297,6 +303,7 @@
     document.getElementById('dock').append(b); document.body.append(d);
     const call = async body => { const {data, error} = await sb.functions.invoke('notify', {body}); if (!error) return data; let m = ''; try { m = (await error.context.json()).error; } catch (e) {} throw new Error(m); };
     const WHY = {'no password': 'חסרה סיסמת האפליקציה של Gmail.', 'gmail refused the password': 'Gmail לא קיבל את הסיסמה. צריך ליצור חדשה.', 'no readers': 'עוד אף אחד לא נרשם לעדכונים.'};
+    const draft = y => y.title.includes('(טיוטה)');  // never offered for release, so a half-written day cannot slip out with the others
     const paint = n => { b.querySelector('span').textContent = 'עדכון' + (n ? ` (${n})` : ''); };
     // a style rule, not a class: the viewer redraws the days and would drop the class
     const tag = document.createElement('style'); document.head.append(tag);
@@ -306,12 +313,12 @@
       tag.textContent = ids.length ? ids.map(i => `#d-${i} .dtt h3::after`).join() + `{content:'עוד לא שוחרר · רק אתה רואה';${pill}margin-top:8px;padding:3px 12px;font:700 13px/1.6 Heebo,sans-serif}`
         + ids.map(i => `.toc [data-d=${i}]::after`).join() + `{content:'לא שוחרר';${pill}margin-top:3px;padding:1px 9px;font:700 11.5px/1.6 Heebo,sans-serif}` : '';
     };
-    const state = async () => { const x = await call({action: 'status'}), wait = x.days.filter(y => !y.released); paint(x.days.filter(y => !y.sent).length); mark(wait); return x; };
+    const state = async () => { const x = await call({action: 'status'}), wait = x.days.filter(y => !y.released); paint(x.days.filter(y => !y.sent && !draft(y)).length); mark(wait); return x; };
     const draw = async () => {
       d.innerHTML = '<h2>עדכון לחברים</h2><p>טוען…</p>'; if (!d.open) d.showModal();
       let x; try { x = await state(); } catch (e) { d.innerHTML = '<h2>עדכון לחברים</h2><p>לא נטען. נסה שוב.</p><button class="ucl" type="button">סגירה</button>'; return; }
       const who = x.readers === 1 ? 'לחבר אחד' : `ל-${x.readers} חברים`, days = x.days.slice(-14).reverse();
-      d.innerHTML = `<h2>לשחרר ימים לחברים</h2><p>יום חדש מופיע רק אצלך עד שאתה משחרר אותו. מייל יוצא רק אם אתה שולח, ורק למי שנרשם: כותרת וקישור, בלי הסיפור.</p><form><fieldset><legend>על אילו ימים?</legend>${days.map(y => `<label><input type="checkbox" value="${esc(y.key)}"${y.sent ? '' : ' checked'}><span>${esc(y.title)}<small>${!y.released ? 'עוד לא שוחרר' : y.sent ? 'שוחרר, נשלח מייל' : 'שוחרר, בלי מייל'}</small></span></label>`).join('')}</fieldset><label class="unote">כמה מילים ממך (לא חובה)<textarea rows="3" maxlength="600"></textarea></label><p class="ust" role="status">${x.readers ? '' : 'עוד אף אחד לא נרשם לעדכונים.'}</p><div class="uact"><button class="ut" type="button">מייל ניסיון אליי</button><button class="ur" type="button">לשחרר בלי מייל</button><button class="gbtn" type="submit"${x.readers ? '' : ' disabled'}>לשחרר ולשלוח ${who}</button></div></form><button class="ucl" type="button">סגירה</button>`;
+      d.innerHTML = `<h2>לשחרר ימים לחברים</h2><p>יום חדש מופיע רק אצלך עד שאתה משחרר אותו. מייל יוצא רק אם אתה שולח, ורק למי שנרשם: כותרת וקישור, בלי הסיפור.</p><form><fieldset><legend>על אילו ימים?</legend>${days.map(y => `<label><input type="checkbox" value="${esc(y.key)}"${draft(y) ? ' disabled' : y.sent ? '' : ' checked'}><span>${esc(y.title)}<small>${draft(y) ? 'טיוטה, לא נשלחת' : !y.released ? 'עוד לא שוחרר' : y.sent ? 'שוחרר, נשלח מייל' : 'שוחרר, בלי מייל'}</small></span></label>`).join('')}</fieldset><label class="unote">כמה מילים ממך (לא חובה)<textarea rows="3" maxlength="600"></textarea></label><p class="ust" role="status">${x.readers ? '' : 'עוד אף אחד לא נרשם לעדכונים.'}</p><div class="uact"><button class="ut" type="button">מייל ניסיון אליי</button><button class="ur" type="button">לשחרר בלי מייל</button><button class="gbtn" type="submit"${x.readers ? '' : ' disabled'}>לשחרר ולשלוח ${who}</button></div></form><button class="ucl" type="button">סגירה</button>`;
       const f = d.querySelector('form'), st = d.querySelector('.ust'), go = f.querySelector('.gbtn'), rel = f.querySelector('.ur'), label = go.textContent, rlabel = rel.textContent; let sure = '';
       const calm = () => { sure = ''; go.textContent = label; rel.textContent = rlabel; };
       const send = async action => {
