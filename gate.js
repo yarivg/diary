@@ -113,11 +113,22 @@
       const {error} = await sb.rpc('set_notify', {want: !mail}); b.disabled = false;
       if (error) { (b.querySelector('span') || b).textContent = 'לא נשמר, נסו שוב'; return; }
       mail = !mail; document.querySelectorAll('.mailf').forEach(x => x.outerHTML = window.DIARY_FOLLOW());
+      const q = b.closest('#ask'); if (q) { q.innerHTML = '<div aria-hidden="true">🔔</div><h2 role="status">נרשמתם ✓</h2>'; setTimeout(() => q.close(), 1300); }
       const card = b.closest('.mailend'); if (card && mail) { card.innerHTML = '<p role="status">נרשמתם ✓ נשלח לכם מייל כשיעלה יום חדש.</p>'; card.className = 'mailend done'; }
       paint(b === bell && mail ? 'נרשמתם ✓' : ''); if (!bell.hidden && mail) setTimeout(() => paint(), 2500); if (!card) end();
     });
+    // asked once per browser, on the first visit: a button alone is easy to miss
+    const ask = then => {
+      let was; try { was = localStorage.getItem('ask'); } catch (e) {}
+      if (owner || soon || mail || want || was) return then();
+      const d = document.createElement('dialog'); d.id = 'ask'; d.setAttribute('aria-labelledby', 'askh');
+      d.innerHTML = '<div aria-hidden="true">🔔</div><h2 id="askh">לקבל מייל כשיש יום חדש?</h2><p>רק כותרת וקישור. אפשר לבטל מתי שרוצים.</p><button type="button" class="mailb gbtn">כן, תשלח לי</button><button type="button" class="no">לא עכשיו</button>';
+      d.querySelector('.no').onclick = () => d.close();
+      d.addEventListener('close', () => { try { localStorage.setItem('ask', '1'); } catch (e) {} d.remove(); then(); });
+      document.body.append(d); d.showModal();
+    };
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
-    s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
+    s.onload = () => { gate.remove(); document.body.classList.remove('locked'); ask(instBar); };
     document.body.append(s);
     if (owner || window.DIARY.comments) comments(owner, want);  // config.js: until it is on, only the owner sees comments
     if (owner) { updates(); people(); }
