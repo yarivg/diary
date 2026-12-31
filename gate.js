@@ -92,6 +92,8 @@
     };
     let app; try { app = await get('app.js'); } catch (e) { say('<p>היומן לא נטען. נסו לרענן.</p>' + out); return on('gout', signOut); }
     try { const h = sessionStorage.getItem('back'); sessionStorage.removeItem('back'); if (h && !location.hash) history.replaceState(null, '', h); } catch (e) {}
+    // a mail about a comment links to it: #trip-<id>/<day>/c<number>. The viewer gets the day, comments() the rest
+    const cl = location.hash.match(/^#trip-([\w-]+)\/([\w-]+)\/c(\d+)$/), want = cl && cl.slice(1); if (want) history.replaceState(null, '', `#trip-${want[0]}/${want[1]}`);
     // the viewer's "updates" line becomes a mail switch here
     let mail = false; { const {data} = await sb.rpc('my_notify'); mail = !!data; }
     // config.js: mail stays "soon" until the sender's app password is set
@@ -111,60 +113,176 @@
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); instBar(); };
     document.body.append(s);
-    if (owner || window.DIARY.comments) comments(owner);  // config.js: until it is on, only the owner sees comments
+    if (owner || window.DIARY.comments) comments(owner, want);  // config.js: until it is on, only the owner sees comments
     if (owner) { updates(); people(); }
   }
 
-  // comments under each day, for everyone who can read. One switch hides or shows them all, remembered in this browser
-  function comments(owner) {
-    const ST = {}; let off = false; try { off = localStorage.getItem('cmoff') === '1'; } catch (e) {}
+  const waiting = new Set();  // days not released yet: nobody else can read them, so no comments on them
+  // comments on a passage: select words in a story, a small button offers to comment. Commented words are marked, a tap opens the thread
+  function comments(owner, want) {
+    const ST = {}, MAX = 600, $$ = (s, r = document) => [...r.querySelectorAll(s)], fine = matchMedia('(pointer:fine)');
+    let off = false; try { off = localStorage.getItem('cmoff') === '1'; } catch (e) {}
+    const setOff = v => { off = v; try { localStorage.setItem('cmoff', v ? '1' : ''); } catch (e) {} };
     const tripNow = () => (location.hash.match(/^#trip-([\w-]+)/) || [])[1];
-    const when = s => new Date(s).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
-    const FORM = (p, ph) => `<form class="cmf" data-p="${p || ''}"><textarea rows="3" maxlength="2000" dir="auto" required placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button></div><p class="cmst" role="status"></p></form>`;
-    const one = c => `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time>${when(c.created_at)}</time></p><p class="cmb" dir="auto">${esc(c.body)}</p><p class="cma"><button type="button" class="cmr">להגיב</button>${c.mine || owner ? '<button type="button" class="cmd">למחוק</button>' : ''}</p></div>`;
-    const draw = el => {
-      const all = (ST[el.dataset.t] || []).filter(c => c.day === el.dataset.day), n = all.length ? ` (${all.length})` : '';
-      el.classList.toggle('off', off);
-      el.innerHTML = off ? `<button type="button" class="cmx">💬 להציג תגובות${n}</button>`
-        : `<div class="cmh"><h4>💬 תגובות${n}</h4><button type="button" class="cmx">להסתיר תגובות</button></div>${all.filter(c => !c.parent).map(c => `<div class="cmt">${one(c)}<div class="cmrs">${all.filter(r => r.parent === c.id).map(one).join('')}</div></div>`).join('')}<button type="button" class="cmn">${all.length ? 'לכתוב תגובה' : 'לכתוב תגובה ראשונה'}</button>`;
+    const when = s => { const d = new Date(s); return d.toLocaleString('he-IL', {day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && {year: 'numeric'}), hour: '2-digit', minute: '2-digit'}); };
+    const call = async (n, a) => { try { return await sb.rpc(n, a); } catch (e) { return {error: e}; } };
+
+    // --- the words: a story's text as one string, whatever tags it is split into
+    const nodes = md => { const w = document.createTreeWalker(md, 4, n => n.parentElement.closest('.qnav,button') ? 2 : 1), a = []; let at = 0; while (w.nextNode()) { a.push([w.currentNode, at]); at += w.currentNode.length; } return a; };
+    const text = md => nodes(md).map(x => x[0].data).join('');
+    const offset = (md, node, o) => { const r = document.createRange(); r.setStart(md, 0); r.setEnd(node, o); let n = 0; for (const [x, at] of nodes(md)) { if (x === node) return at + o; if (r.comparePoint(x, 0) > 0) return at; n = at + x.length; } return n; };
+    // Yariv may edit a story after it was commented: take the same words nearest to where they were
+    const locate = (s, q, pos) => { let best = -1; for (let i = s.indexOf(q); i >= 0; i = s.indexOf(q, i + 1)) if (best < 0 || Math.abs(i - pos) < Math.abs(best - pos)) best = i; return best; };
+    const stories = () => $$('#main [data-sid]>.md,#rd article[data-sid]>.md').filter(m => m.textContent.trim());
+    const roots = (t, day) => (ST[t] || []).filter(c => !c.parent && (!day || c.day === day)), kids = (t, id) => ST[t].filter(c => c.parent === id);
+    const count = (t, c) => (c.gone ? 0 : 1) + kids(t, c.id).filter(k => !k.gone).length;
+    const mark = md => {
+      const t = tripNow(), day = md.parentElement.dataset.sid;
+      $$('mark.cmk', md).forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
+      md.parentElement.querySelector(':scope>.cmlost')?.remove(); md.dataset.cm = t; if (off || !ST[t]) return;
+      const s = text(md), lost = [];
+      for (const c of roots(t, day)) {
+        const from = locate(s, c.quote, c.pos), to = from + c.quote.length; if (from < 0) { lost.push(c.id); continue; }
+        let last;
+        for (const [n, at] of nodes(md)) {
+          const a = Math.max(from, at) - at, b = Math.min(to, at + n.length) - at; if (a >= b || !n.data.slice(a, b).trim()) continue;
+          const m = document.createElement('mark'), x = a ? n.splitText(a) : n; if (b - a < x.length) x.splitText(b - a);
+          m.className = 'cmk'; m.dataset.id = c.id; x.replaceWith(m); m.append(x); last = m;
+        }
+        if (last) { last.dataset.n = count(t, c); last.tabIndex = 0; last.setAttribute('role', 'button'); last.setAttribute('aria-label', `${last.textContent}, ${last.dataset.n} תגובות`); }
+      }
+      if (lost.length) { const b = document.createElement('button'); b.type = 'button'; b.className = 'cmlost'; b.dataset.ids = lost; b.textContent = `💬 ${lost.length === 1 ? 'תגובה' : lost.length + ' תגובות'} על קטע שהשתנה מאז`; md.after(b); }
     };
-    const each = f => document.querySelectorAll('.cms').forEach(f);
-    const load = async t => { const {data, error} = await sb.rpc('get_comments', {t}); if (!error) { ST[t] = data; each(el => { if (el.dataset.t === t) draw(el); }); } return !error; };
+    const paint = () => stories().forEach(mark);
+    const load = async t => { const {data, error} = await call('get_comments', {t}); if (error) return false; ST[t] = data; if (t === tripNow()) paint(); return true; };
+    const busy = {}, tried = {};
     const mount = () => {
       const t = tripNow(); if (!t) return;
-      let fresh = false;
-      document.querySelectorAll('#main .dday[data-sid],#rd article[data-sid]').forEach(h => {
-        if (h.querySelector(':scope > .cms')) return;
-        const el = document.createElement('section'); el.className = 'cms'; el.dataset.t = t; el.dataset.day = h.dataset.sid; el.setAttribute('aria-label', 'תגובות');
-        h.insertBefore(el, h.querySelector(':scope > .dnext')); draw(el); fresh = true;
-      });
-      if (fresh && !ST[t]) { ST[t] = []; load(t); }
+      if (!ST[t]) { if (!tried[t]) busy[t] ||= load(t).then(ok => { tried[t] = !ok; }).finally(() => { delete busy[t]; }); return; }
+      stories().forEach(m => { if (m.dataset.cm !== t) mark(m); });
     };
-    const ob = new MutationObserver(mount); ['main', 'rd'].forEach(i => ob.observe(document.getElementById(i), {childList: true, subtree: true})); mount();
-    // back to the tab: bring new comments, unless something is being written
-    document.addEventListener('visibilitychange', () => { const t = tripNow(); if (!document.hidden && t && ST[t] && ![...document.querySelectorAll('.cmf textarea')].some(x => x.value.trim())) load(t); });
-    document.addEventListener('click', async e => {
-      const b = e.target.closest('.cms button'); if (!b) return;
-      const el = b.closest('.cms'), t = el.dataset.t;
-      if (b.classList.contains('cmx')) {
-        const y = b.getBoundingClientRect().top; off = !off; try { localStorage.setItem('cmoff', off ? '1' : ''); } catch (x) {}
-        each(draw); const nb = el.querySelector('.cmx'); (el.closest('.rdsc') || window).scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({preventScroll: true});
-      } else if (b.classList.contains('cmn')) { b.insertAdjacentHTML('afterend', FORM('', 'מה רצית להגיד?')); b.hidden = true; el.querySelector('.cmn + .cmf textarea').focus(); }
-      else if (b.classList.contains('cmr')) { const th = b.closest('.cmt'); th.querySelector('.cmf')?.remove(); th.insertAdjacentHTML('beforeend', FORM(b.closest('.cm').dataset.id, 'תגובה ל' + esc(b.closest('.cm').querySelector('b').textContent))); th.querySelector('.cmf textarea').focus(); }
-      else if (b.classList.contains('cmc')) { const f = b.closest('form'); if (f.previousElementSibling?.classList.contains('cmn')) f.previousElementSibling.hidden = false; f.remove(); }
-      else if (b.classList.contains('cmd')) {
-        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'בטוח? ללחוץ שוב'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'למחוק'; } }, 4000); return; }
-        b.disabled = true; const {error} = await sb.rpc('del_comment', {i: +b.closest('.cm').dataset.id}); if (error || !await load(t)) { b.disabled = false; b.textContent = 'לא נמחק, נסו שוב'; }
+    const ob = new MutationObserver(mount); ['main', 'rd'].forEach(i => ob.observe(document.getElementById(i), {childList: true, subtree: true}));
+
+    // --- select words: a button above them with a mouse, at the bottom on a phone, where the phone's own menu sits on the words
+    const tip = document.createElement('button'); tip.type = 'button'; tip.id = 'cmtip'; tip.innerHTML = '💬 להגיב'; tip.hidden = true; document.body.append(tip);
+    let SEL = null, tm;
+    const pick = () => {
+      const g = getSelection(); if (!g.rangeCount || g.isCollapsed) return null;
+      const r = g.getRangeAt(0), el = n => n.nodeType === 1 ? n : n.parentElement;
+      let md = el(r.startContainer).closest('.md'); if (!md) md = stories().find(m => r.intersectsNode(m)); if (!md || !stories().includes(md)) return null;
+      const day = md.parentElement.dataset.sid; if (waiting.has(day)) return null;
+      const s = text(md); let a = md.contains(r.startContainer) ? offset(md, r.startContainer, r.startOffset) : 0, b = md.contains(r.endContainer) ? offset(md, r.endContainer, r.endOffset) : s.length;
+      b = Math.min(b, a + MAX); while (a < b && /\s/.test(s[a])) a++; while (b > a && /\s/.test(s[b - 1])) b--;
+      return b > a ? {t: tripNow(), day, quote: s.slice(a, b), pos: a, box: r.getBoundingClientRect()} : null;
+    };
+    const hint = () => {
+      const p = dlg.open ? null : pick(); if (!p) { tip.hidden = true; SEL = null; return; }
+      SEL = p; tip.hidden = false; tip.classList.toggle('low', !fine.matches); tip.style.cssText = '';
+      if (fine.matches) { const w = tip.offsetWidth, h = tip.offsetHeight, up = p.box.top - h - 10; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, p.box.left + p.box.width / 2 - w / 2)) + 'px'; tip.style.top = Math.min(innerHeight - h - 80, up > 64 ? up : p.box.bottom + 10) + 'px'; }
+    };
+    document.addEventListener('selectionchange', () => { clearTimeout(tm); tm = setTimeout(hint, fine.matches ? 200 : 350); });
+    addEventListener('scroll', () => { if (fine.matches && !tip.hidden) { clearTimeout(tm); tm = setTimeout(hint, 80); } }, {passive: true, capture: true});
+    tip.addEventListener('pointerdown', e => { e.preventDefault(); clearTimeout(tm); });
+    tip.onclick = () => { const p = SEL; if (!p) return; clearTimeout(tm); tip.hidden = true; getSelection().removeAllRanges(); show({t: p.t, day: p.day, ids: [], fresh: p}); };
+
+    // --- one panel for reading and writing: a sheet from the bottom on phones
+    const dlg = document.createElement('dialog'); dlg.id = 'cmdlg'; dlg.setAttribute('aria-label', 'תגובות'); document.body.append(dlg);
+    let P = null, back = null;
+    const X = '<button class="cmx" type="button" aria-label="סגירה">✕</button>';
+    const FORM = (p, ph) => `<form class="cmf" data-p="${p}"><textarea rows="2" maxlength="2000" dir="auto" placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button></div><p class="cmst" role="status"></p></form>`;
+    const one = c => c.gone ? '<div class="cm"><p class="cmg">התגובה נמחקה</p></div>'
+      : `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time datetime="${esc(c.created_at)}">${when(c.created_at)}</time></p><p class="cmb" dir="auto">${esc(c.body)}</p>${c.mine || owner ? `<button type="button" class="cmd" aria-label="למחוק את התגובה של ${esc(c.name)}">למחוק</button>` : ''}</div>`;
+    const draw = () => {
+      const list = roots(P.t, P.day).filter(c => P.ids.includes(c.id));
+      dlg.className = 'cmp'; dlg.innerHTML = `<div class="cmh"><h2>${P.fresh ? 'תגובה חדשה' : 'תגובות'}</h2>${X}</div>` + list.map(c => `<div class="cmt" data-id="${c.id}"><blockquote dir="auto">${esc(c.quote)}</blockquote>${[c, ...kids(P.t, c.id)].map(one).join('')}<button type="button" class="cmr">לענות</button></div>`).join('')
+        + (P.fresh ? `<div class="cmt"><blockquote dir="auto">${esc(P.fresh.quote)}</blockquote>${FORM('', 'מה רצית להגיד?')}</div>` : '');
+    };
+    const dirty = () => $$('.cmf textarea', dlg).some(x => x.value.trim());
+    const show = ctx => { back = document.activeElement; P = ctx; draw(); if (!dlg.open) dlg.showModal(); (dlg.querySelector('textarea') || dlg.querySelector('.cmx')).focus(); };
+    const close = () => { if (dirty() && !dlg.dataset.sure) { dlg.dataset.sure = 1; let w = dlg.querySelector('.cmwarn'); if (!w) { w = document.createElement('p'); w.className = 'cmwarn'; w.setAttribute('role', 'alert'); w.innerHTML = 'התגובה עוד לא נשלחה. <button type="button" class="cmgo">לסגור בלי לשלוח</button>'; dlg.querySelector('.cmh').after(w); } w.scrollIntoView({block: 'nearest'}); return; } dlg.close(); };
+    dlg.addEventListener('cancel', e => { if (dirty()) { e.preventDefault(); close(); } });
+    dlg.addEventListener('close', () => { P = null; delete dlg.dataset.sure; dlg.innerHTML = ''; if (back?.isConnected) back.focus({preventScroll: true}); });
+    dlg.addEventListener('input', () => { delete dlg.dataset.sure; dlg.querySelector('.cmwarn')?.remove(); });
+    dlg.addEventListener('keydown', e => { const f = e.target.closest('.cmf'); if (f && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); f.requestSubmit(); } e.stopPropagation(); });
+    let down = null; dlg.addEventListener('pointerdown', e => { down = e.target; });
+    dlg.addEventListener('click', async e => {
+      if (e.target === dlg && down === dlg) return close();
+      const b = e.target.closest('button'); if (!b) return; const is = c => b.classList.contains(c), th = b.closest('.cmt');
+      if (is('cmx')) close(); else if (is('cmgo')) dlg.close();
+      else if (is('cmi')) { dlg.close(); jump(b.dataset.t, b.dataset.day, b.dataset.id); }
+      else if (is('cmr')) { b.hidden = true; b.insertAdjacentHTML('afterend', FORM(th.dataset.id, 'מה לענות?')); const x = th.querySelector('textarea'); x.focus(); x.closest('form').scrollIntoView({block: 'nearest'}); }
+      else if (is('cmc')) { const f = b.closest('form'); if (!f.dataset.p) { f.querySelector('textarea').value = ''; return dlg.close(); } const r = f.previousElementSibling; f.remove(); r.hidden = false; r.focus(); }
+      else if (is('cmd')) {
+        const id = +b.closest('.cm').dataset.id, {t} = P, under = kids(t, id).filter(c => !c.gone).length;
+        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = owner && under ? `בטוח? גם ${under === 1 ? 'התשובה תימחק' : under + ' התשובות יימחקו'}` : 'בטוח? ללחוץ שוב'; setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = 'למחוק'; } }, 4000); return; }
+        b.disabled = true; b.textContent = 'מוחק…';
+        if ((await call('del_comment', {i: id})).error || !await load(t)) { b.disabled = false; delete b.dataset.sure; b.textContent = 'לא נמחק. לנסות שוב'; return; }
+        if (!P) return; if (!roots(t, P.day).some(c => P.ids.includes(c.id))) return dlg.close(); draw(); dlg.querySelector('.cmx').focus();
       }
     });
-    document.addEventListener('submit', async e => {
-      const f = e.target.closest?.('.cmf'); if (!f) return; e.preventDefault();
-      const el = f.closest('.cms'), st = f.querySelector('.cmst'), go = f.querySelector('.gbtn'), b = f.querySelector('textarea').value.trim(); if (!b) return;
-      go.disabled = true; st.textContent = 'שולח…';
-      const {error} = await sb.rpc('add_comment', {t: el.dataset.t, d: el.dataset.day, p: +f.dataset.p || null, b});
-      if (error) { go.disabled = false; st.textContent = /slow/.test(error.message) ? 'הרבה תגובות בזמן קצר. נסו שוב בעוד שעה.' : 'התגובה לא נשלחה. נסו שוב.'; return; }
-      if (!await load(el.dataset.t)) st.textContent = 'נשלח ✓ רעננו כדי לראות.';
+    dlg.addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target, st = f.querySelector('.cmst'), go = f.querySelector('.gbtn'), x = f.querySelector('textarea'), b = x.value.trim(), {t, day, fresh} = P;
+      if (go.disabled) return; if (!b) { st.textContent = 'עוד לא כתבת כלום.'; x.focus(); return; }
+      go.disabled = x.readOnly = true; st.textContent = 'שולח…';
+      const {data: id, error} = await call('add_comment', {t, d: day, p: +f.dataset.p || null, b, q: f.dataset.p ? '' : fresh.quote, o: f.dataset.p ? 0 : fresh.pos});
+      if (error) { const m = error.message || ''; go.disabled = x.readOnly = false; st.textContent = /slow/.test(m) ? 'הרבה תגובות בזמן קצר. נסו שוב בעוד שעה.' : /gone/.test(m) ? 'התגובה שעניתם לה כבר נמחקה.' : 'התגובה לא נשלחה. הטקסט נשאר פה, נסו שוב.'; return; }
+      x.value = ''; if (off) setOff(false);
+      if (!await load(t)) { st.textContent = 'נשלח ✓ רעננו כדי לראות.'; return; }
+      if (!P) return; if (!f.dataset.p) { P.ids = [id]; P.fresh = null; } draw();
+      const c = dlg.querySelector(`.cm[data-id="${id}"]`); if (c) { c.tabIndex = -1; c.focus({preventScroll: true}); c.scrollIntoView({block: 'nearest'}); c.classList.add('new'); }
     });
+    // a tap on marked words. A link inside them still opens as a link, unless the whole comment is on it
+    const tap = m => { const ids = []; for (let x = m; x; x = x.parentElement.closest('mark.cmk')) ids.push(+x.dataset.id); show({t: tripNow(), day: m.closest('[data-sid]').dataset.sid, ids}); };
+    document.addEventListener('click', e => {
+      const l = e.target.closest?.('.cmlost'); if (l) return show({t: tripNow(), day: l.closest('[data-sid]').dataset.sid, ids: l.dataset.ids.split(',').map(Number)});
+      const m = e.target.closest?.('mark.cmk'); if (!m || !getSelection().isCollapsed) return;
+      const a = m.closest('a'); if (a) { const c = ST[tripNow()].find(c => c.id === +m.dataset.id); if (c.quote.length > a.textContent.length) return; e.preventDefault(); }
+      e.stopPropagation(); tap(m);
+    }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('mark.cmk')) { e.preventDefault(); tap(e.target); } });
+
+    // --- go to one comment, from the mail or from the list
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    async function jump(t, day, id) {
+      if (off) { setOff(false); paint(); }
+      const host = () => document.querySelector(`#main [data-sid="${CSS.escape(day)}"]`), t0 = Date.now(), rd = document.querySelector('#rd.on .rx'); if (rd) rd.click();
+      if (tripNow() !== t || !host()) location.hash = `trip-${t}` + (/^in|^ou/.test(day) ? '' : `/${day}`); else await load(t);
+      while (!(host() && ST[t] && tripNow() === t) && Date.now() - t0 < 15000) await wait(120);
+      const h = host(), c = ST[t]?.find(c => c.id === +id); if (!h || !c) return; const top = c.parent || c.id;
+      if (h.classList.contains('shut')) h.querySelector('.dtg').click(); const iw = h.closest('.introwrap:not(.open)'); if (iw) iw.querySelector('.introbar').click();
+      // the viewer holds the day's title at the top for a moment after a jump; a wheel event is how it lets go
+      await wait(60); window.dispatchEvent(new Event('wheel'));
+      const find = () => document.querySelector(`#main mark.cmk[data-id="${top}"]`) || host()?.querySelector('.cmlost'), end = Date.now() + 2200;
+      const hold = () => { const m = find(); if (!m) return; const dy = m.getBoundingClientRect().top - innerHeight * .22; if (Math.abs(dy) > 2) scrollBy(0, dy); if (Date.now() < end) requestAnimationFrame(hold); }; hold();
+      show({t, day, ids: [top]}); const el = dlg.querySelector(`.cm[data-id="${id}"]`); if (el) { el.classList.add('new'); el.scrollIntoView({block: 'nearest'}); }
+    }
+    addEventListener('hashchange', () => { const m = location.hash.match(/^#trip-([\w-]+)\/([\w-]+)\/c(\d+)$/); if (m) { history.replaceState(null, '', `#trip-${m[1]}/${m[2]}`); jump(m[1], m[2], m[3]); } });
+
+    // --- the list: the latest from all the diaries, new ones marked, and the switch that hides the marks
+    const btn = document.createElement('button'), TT = {}; btn.id = 'cmbtn'; btn.type = 'button'; btn.innerHTML = '<i aria-hidden="true">💬</i><span>תגובות</span>'; document.getElementById('dock').append(btn);
+    const seenTo = () => { try { return +localStorage.getItem('cmseen') || 0; } catch (e) { return 0; } };
+    async function news() {
+      const {data, error} = await call('recent_comments'); if (error) return null;
+      if (!owner) data.forEach(c => { c.fresh = !c.mine && c.id > seenTo(); });
+      const n = data.filter(c => c.fresh).length; btn.querySelector('span').textContent = 'תגובות' + (n ? ` (${n})` : ''); btn.classList.toggle('new', !!n); btn.setAttribute('aria-label', n ? `תגובות, ${n} חדשות` : 'תגובות'); return data;
+    }
+    btn.onclick = async () => {
+      back = btn; P = null; const top = `<div class="cmh"><h2>תגובות</h2>${X}</div>`; dlg.className = 'cml'; dlg.innerHTML = top + '<p>טוען…</p>'; if (!dlg.open) dlg.showModal();
+      const list = await news(); if (dlg.className !== 'cml' || !dlg.open) return; if (!list) { dlg.innerHTML = top + '<p>לא נטען. נסו שוב.</p>'; return; }
+      await Promise.all([...new Set(list.map(c => c.trip))].map(async t => { if (!TT[t]) try { const T = await fetch(`trips/${t}.json`).then(r => r.json()); TT[t] = Object.fromEntries([...T.intro, ...T.outro, ...T.chapters, ...T.chapters.flatMap(c => c.days)].map(x => [x.id, x.title || x.name])); } catch (e) {} }));
+      if (dlg.className !== 'cml' || !dlg.open) return;
+      dlg.innerHTML = top + `<label class="cms"><input type="checkbox"${off ? '' : ' checked'}><span>להציג תגובות בתוך הסיפור</span></label><p class="cmhow">כדי להגיב, מסמנים מילה או משפט בסיפור ולוחצים "להגיב".${fine.matches ? '' : ' בטלפון: לחיצה ארוכה על מילה.'}</p>`
+        + (list.length ? `<ul>${list.map(c => `<li><button type="button" class="cmi" data-t="${esc(c.trip)}" data-day="${esc(c.day)}" data-id="${c.id}"><span class="cmw"><b dir="auto">${esc(c.name)}</b>${c.fresh ? '<i>חדש</i>' : ''}<time>${when(c.created_at)}</time></span><span class="cml3" dir="auto">${esc(c.body)}</span><small><q>${esc(c.quote.length > 60 ? c.quote.slice(0, 60) + '…' : c.quote)}</q> · ${esc(TT[c.trip]?.[c.day] || '')}</small></button></li>`).join('')}</ul>` : '<p>עוד אין תגובות.</p>');
+      dlg.querySelector('.cms input').onchange = e => { setOff(!e.target.checked); paint(); };
+      if (list.some(c => c.fresh)) { if (owner) await call('seen_comments', {upto: list[0].id}); else try { localStorage.setItem('cmseen', list[0].id); } catch (e) {} news(); }
+    };
+
+    if (want) jump(...want); mount(); news();
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return; const t = tripNow(); if (t && !dlg.open) load(t); if (!dlg.open) news(); });
+    // told once, when a story is open: how to comment
+    let told; try { told = localStorage.getItem('cmtold'); } catch (e) {}
+    if (!told) { const h = document.createElement('div'); h.id = 'cmhint'; h.setAttribute('role', 'note'); h.innerHTML = `<span>💬 <b>אפשר להגיב על הסיפור.</b> ${fine.matches ? 'מסמנים מילה או משפט' : 'לחיצה ארוכה על מילה'}, ולוחצים "להגיב".</span><button type="button">הבנתי</button>`;
+      const put = () => { const c = document.querySelector('#main .tcol .tools'); if (c && !h.isConnected && !told) c.after(h); }; h.querySelector('button').onclick = () => { told = 1; try { localStorage.setItem('cmtold', '1'); } catch (e) {} h.remove(); }; new MutationObserver(put).observe(document.getElementById('main'), {childList: true}); put(); }
   }
 
   // the owner decides when a new day opens to friends, and whether a mail goes out with it
@@ -177,6 +295,7 @@
     // a style rule, not a class: the viewer redraws the days and would drop the class
     const tag = document.createElement('style'); document.head.append(tag);
     const mark = days => {
+      waiting.clear(); days.forEach(y => waiting.add(y.key.split('/')[1]));
       const ids = days.map(y => CSS.escape(y.key.split('/')[1])), pill = 'display:block;width:fit-content;border-radius:999px;background:#c2410c;color:#fff;';
       tag.textContent = ids.length ? ids.map(i => `#d-${i} .dtt h3::after`).join() + `{content:'עוד לא שוחרר · רק אתה רואה';${pill}margin-top:8px;padding:3px 12px;font:700 13px/1.6 Heebo,sans-serif}`
         + ids.map(i => `.toc [data-d=${i}]::after`).join() + `{content:'לא שוחרר';${pill}margin-top:3px;padding:1px 9px;font:700 11.5px/1.6 Heebo,sans-serif}` : '';
