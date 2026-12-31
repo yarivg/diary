@@ -67,7 +67,7 @@
         });
       }
       if (data.status !== 'approved') {
-        say(`<p>הבקשה נשלחה!<br>עכשיו תשלחו לי הודעה, אני אוסיף אתכם, ואז תרעננו את הדף.</p>${out}`);
+        say(`<p>הבקשה נשלחה!<br>עכשיו תשלחו לי הודעה. כשאאשר אתכם יגיע אליכם מייל עם קישור.</p>${out}`);
         return on('gout', signOut);
       }
     }
@@ -345,23 +345,32 @@
     const b = document.createElement('button'), d = document.createElement('dialog'); b.id = 'pbtn'; b.type = 'button'; d.id = 'pdlg';
     document.getElementById('dock').append(b); document.body.append(d);
     const LAB = {pending: 'מחכה לאישור', approved: 'יש גישה', declined: 'נדחה'}, ORD = {pending: 0, approved: 1, declined: 2};
+    let all = [];
     const draw = async () => {
       const {data, error} = await sb.from('people').select('*').order('asked_at', {ascending: false});
       if (error) { b.innerHTML = '<i aria-hidden="true">👥</i><span>שגיאה</span>'; return; }
-      const n = data.filter(x => x.status === 'pending').length;
+      all = data; const n = data.filter(x => x.status === 'pending').length;
       b.innerHTML = `<i aria-hidden="true">👥</i><span>חברים${n ? ` (${n})` : ''}</span>`; b.setAttribute('aria-label', 'חברים' + (n ? `, ${n} מחכים לאישור` : '')); b.classList.toggle('new', !!n);
       data.sort((x, y) => ORD[x.status] - ORD[y.status]);
-      d.innerHTML = `<h2>מי קורא את היומן</h2><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}${x.notify ? ' · 🔔' : ''}</small></div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
+      d.innerHTML = `<h2>מי קורא את היומן</h2><p>מי שתאשר או תוסיף יקבל מייל עם קישור.</p><p class="pst" role="status"></p><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}${x.notify ? ' · 🔔' : ''}</small></div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
     };
-    const run = async q => { const {error} = await q; await draw(); if (error) d.insertAdjacentHTML('afterbegin', '<p>השינוי לא נשמר. נסה שוב.</p>'); };
+    const tell = m => { const s = d.querySelector('.pst'); if (s) s.textContent = m; };
+    const run = async q => { const {error} = await q; await draw(); if (error) tell('השינוי לא נשמר. נסה שוב.'); return !error; };
+    // the access is saved first: a mail that fails must not undo it
+    const letIn = async (email, q) => {
+      if (all.some(x => x.email === email && x.status === 'approved')) return tell('כבר יש לו גישה.');
+      if (!await run(q)) return; tell('אושר ✓ שולח מייל…');
+      const {error} = await sb.functions.invoke('notify', {body: {action: 'welcome', email}});
+      tell(error ? 'אושר ✓ אבל המייל לא נשלח. שלח לו את הקישור בעצמך.' : `אושר ✓ נשלח מייל ל-${email}`);
+    };
     d.onclick = e => {
       const x = e.target.dataset || {};
       if (e.target.id === 'pcl' || e.target === d) return d.close();
-      if (x.ok) run(sb.from('people').update({status: 'approved'}).eq('email', x.ok));
+      if (x.ok) letIn(x.ok, sb.from('people').update({status: 'approved'}).eq('email', x.ok));
       if (x.no) run(sb.from('people').update({status: 'declined'}).eq('email', x.no));
       if (x.rm) run(sb.from('people').delete().eq('email', x.rm));
     };
-    d.addEventListener('submit', e => { e.preventDefault(); const v = lower(d.querySelector('input').value.trim()); if (v) run(sb.from('people').upsert({email: v, status: 'approved'})); });
+    d.addEventListener('submit', e => { e.preventDefault(); const v = lower(d.querySelector('input').value.trim()); if (v) letIn(v, sb.from('people').upsert({email: v, status: 'approved'})); });
     b.onclick = async () => { await draw(); d.showModal(); };
     draw();
   }
