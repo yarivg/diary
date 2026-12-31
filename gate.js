@@ -120,11 +120,13 @@
   const waiting = new Set();  // days not released yet: nobody else can read them, so no comments on them
   // comments on a passage: select words in a story, a small button offers to comment. Commented words are marked, a tap opens the thread
   function comments(owner, want) {
-    const ST = {}, MAX = 600, $$ = (s, r = document) => [...r.querySelectorAll(s)], fine = matchMedia('(pointer:fine)');
+    const ST = {}, MAX = 600, LEN = 1000, $$ = (s, r = document) => [...r.querySelectorAll(s)], fine = matchMedia('(pointer:fine)');
     let off = false; try { off = localStorage.getItem('cmoff') === '1'; } catch (e) {}
     const setOff = v => { off = v; try { localStorage.setItem('cmoff', v ? '1' : ''); } catch (e) {} };
     const tripNow = () => (location.hash.match(/^#trip-([\w-]+)/) || [])[1];
     const when = s => { const d = new Date(s); return d.toLocaleString('he-IL', {day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && {year: 'numeric'}), hour: '2-digit', minute: '2-digit'}); };
+    // any Hebrew makes a line right-to-left, also when it opens with a name or a word in English
+    const dir = s => /[\u0590-\u05ff]/.test(s) || !/[a-zà-ÿ]/i.test(s) ? 'rtl' : 'ltr';
     const call = async (n, a) => { try { return await sb.rpc(n, a); } catch (e) { return {error: e}; } };
 
     // --- the words: a story's text as one string, whatever tags it is split into
@@ -189,26 +191,30 @@
     const dlg = document.createElement('dialog'); dlg.id = 'cmdlg'; dlg.setAttribute('aria-label', 'תגובות'); document.body.append(dlg);
     let P = null, back = null;
     const X = '<button class="cmx" type="button" aria-label="סגירה">✕</button>';
-    const FORM = (p, ph) => `<form class="cmf" data-p="${p}"><textarea rows="2" maxlength="2000" dir="auto" placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button></div><p class="cmst" role="status"></p></form>`;
+    const FORM = (p, ph) => `<form class="cmf" data-p="${p}"><textarea rows="2" maxlength="${LEN}" dir="rtl" placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button><span class="cmleft" role="status"></span></div><p class="cmst" role="status"></p></form>`;
     const one = c => c.gone ? '<div class="cm"><p class="cmg">התגובה נמחקה</p></div>'
-      : `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time datetime="${esc(c.created_at)}">${when(c.created_at)}</time></p><p class="cmb" dir="auto">${esc(c.body)}</p>${c.mine || owner ? `<button type="button" class="cmd" aria-label="למחוק את התגובה של ${esc(c.name)}">למחוק</button>` : ''}</div>`;
+      : `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time datetime="${esc(c.created_at)}">${when(c.created_at)}</time></p><p class="cmb" dir="${dir(c.body)}">${esc(c.body)}</p>${c.mine || owner ? `<button type="button" class="cmd" aria-label="למחוק את התגובה של ${esc(c.name)}">למחוק</button>` : ''}</div>`;
     const draw = () => {
       const list = roots(P.t, P.day).filter(c => P.ids.includes(c.id));
-      dlg.className = 'cmp'; dlg.innerHTML = `<div class="cmh"><h2>${P.fresh ? 'תגובה חדשה' : 'תגובות'}</h2>${X}</div>` + list.map(c => `<div class="cmt" data-id="${c.id}"><blockquote dir="auto">${esc(c.quote)}</blockquote>${[c, ...kids(P.t, c.id)].map(one).join('')}<button type="button" class="cmr">לענות</button></div>`).join('')
-        + (P.fresh ? `<div class="cmt"><blockquote dir="auto">${esc(P.fresh.quote)}</blockquote>${FORM('', 'מה רצית להגיד?')}</div>` : '');
+      dlg.className = 'cmp'; dlg.innerHTML = `<div class="cmh"><h2>${P.fresh ? 'תגובה חדשה' : 'תגובות'}</h2>${X}</div>` + list.map(c => `<div class="cmt" data-id="${c.id}"><blockquote dir="${dir(c.quote)}">${esc(c.quote)}</blockquote>${[c, ...kids(P.t, c.id)].map(one).join('')}<button type="button" class="cmr">לענות</button></div>`).join('')
+        + (P.fresh ? `<div class="cmt"><blockquote dir="${dir(P.fresh.quote)}">${esc(P.fresh.quote)}</blockquote>${FORM('', 'מה רצית להגיד?')}</div>` : '');
+      if (dlg.open) trim();
     };
+    // a long comment opens folded, so it does not push the others away
+    const trim = () => $$('.cmb', dlg).forEach(x => { if (x.dataset.t) return; x.dataset.t = 1; x.classList.add('long'); if (x.scrollHeight <= x.clientHeight + 30) x.classList.remove('long'); else x.insertAdjacentHTML('afterend', '<button type="button" class="cmm" aria-expanded="false">לקרוא הכול</button>'); });
     const dirty = () => $$('.cmf textarea', dlg).some(x => x.value.trim());
-    const show = ctx => { back = document.activeElement; P = ctx; draw(); if (!dlg.open) dlg.showModal(); (dlg.querySelector('textarea') || dlg.querySelector('.cmx')).focus(); };
+    const show = ctx => { back = document.activeElement; P = ctx; draw(); if (!dlg.open) dlg.showModal(); trim(); (dlg.querySelector('textarea') || dlg.querySelector('.cmx')).focus(); };
     const close = () => { if (dirty() && !dlg.dataset.sure) { dlg.dataset.sure = 1; let w = dlg.querySelector('.cmwarn'); if (!w) { w = document.createElement('p'); w.className = 'cmwarn'; w.setAttribute('role', 'alert'); w.innerHTML = 'התגובה עוד לא נשלחה. <button type="button" class="cmgo">לסגור בלי לשלוח</button>'; dlg.querySelector('.cmh').after(w); } w.scrollIntoView({block: 'nearest'}); return; } dlg.close(); };
     dlg.addEventListener('cancel', e => { if (dirty()) { e.preventDefault(); close(); } });
     dlg.addEventListener('close', () => { P = null; delete dlg.dataset.sure; dlg.innerHTML = ''; if (back?.isConnected) back.focus({preventScroll: true}); });
-    dlg.addEventListener('input', () => { delete dlg.dataset.sure; dlg.querySelector('.cmwarn')?.remove(); });
+    dlg.addEventListener('input', e => { if (e.target.matches('textarea')) { const x = e.target, left = LEN - x.value.length; x.dir = dir(x.value); x.form.querySelector('.cmleft').textContent = left > 200 ? '' : left ? `נשארו ${left} תווים` : 'הגעתם לאורך המקסימלי'; x.form.scrollIntoView({block: 'nearest'}); } delete dlg.dataset.sure; dlg.querySelector('.cmwarn')?.remove(); });
     dlg.addEventListener('keydown', e => { const f = e.target.closest('.cmf'); if (f && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); f.requestSubmit(); } e.stopPropagation(); });
     let down = null; dlg.addEventListener('pointerdown', e => { down = e.target; });
     dlg.addEventListener('click', async e => {
       if (e.target === dlg && down === dlg) return close();
       const b = e.target.closest('button'); if (!b) return; const is = c => b.classList.contains(c), th = b.closest('.cmt');
-      if (is('cmx')) close(); else if (is('cmgo')) dlg.close();
+      if (is('cmm')) { const x = b.previousElementSibling, on = x.classList.toggle('long'); b.textContent = on ? 'לקרוא הכול' : 'לקצר'; b.setAttribute('aria-expanded', !on); if (on) x.scrollIntoView({block: 'nearest'}); }
+      else if (is('cmx')) close(); else if (is('cmgo')) dlg.close();
       else if (is('cmi')) { dlg.close(); jump(b.dataset.t, b.dataset.day, b.dataset.id); }
       else if (is('cmr')) { b.hidden = true; b.insertAdjacentHTML('afterend', FORM(th.dataset.id, 'מה לענות?')); const x = th.querySelector('textarea'); x.focus(); x.closest('form').scrollIntoView({block: 'nearest'}); }
       else if (is('cmc')) { const f = b.closest('form'); if (!f.dataset.p) { f.querySelector('textarea').value = ''; return dlg.close(); } const r = f.previousElementSibling; f.remove(); r.hidden = false; r.focus(); }
@@ -272,7 +278,7 @@
       await Promise.all([...new Set(list.map(c => c.trip))].map(async t => { if (!TT[t]) try { const T = await fetch(`trips/${t}.json`).then(r => r.json()); TT[t] = Object.fromEntries([...T.intro, ...T.outro, ...T.chapters, ...T.chapters.flatMap(c => c.days)].map(x => [x.id, x.title || x.name])); } catch (e) {} }));
       if (dlg.className !== 'cml' || !dlg.open) return;
       dlg.innerHTML = top + `<label class="cms"><input type="checkbox"${off ? '' : ' checked'}><span>להציג תגובות בתוך הסיפור</span></label><p class="cmhow">כדי להגיב, מסמנים מילה או משפט בסיפור ולוחצים "להגיב".${fine.matches ? '' : ' בטלפון: לחיצה ארוכה על מילה.'}</p>`
-        + (list.length ? `<ul>${list.map(c => `<li><button type="button" class="cmi" data-t="${esc(c.trip)}" data-day="${esc(c.day)}" data-id="${c.id}"><span class="cmw"><b dir="auto">${esc(c.name)}</b>${c.fresh ? '<i>חדש</i>' : ''}<time>${when(c.created_at)}</time></span><span class="cml3" dir="auto">${esc(c.body)}</span><small><q>${esc(c.quote.length > 60 ? c.quote.slice(0, 60) + '…' : c.quote)}</q> · ${esc(TT[c.trip]?.[c.day] || '')}</small></button></li>`).join('')}</ul>` : '<p>עוד אין תגובות.</p>');
+        + (list.length ? `<ul>${list.map(c => `<li><button type="button" class="cmi" data-t="${esc(c.trip)}" data-day="${esc(c.day)}" data-id="${c.id}"><span class="cmw"><b dir="auto">${esc(c.name)}</b>${c.fresh ? '<i>חדש</i>' : ''}<time>${when(c.created_at)}</time></span><span class="cml3" dir="${dir(c.body)}">${esc(c.body)}</span><small><q dir="${dir(c.quote)}">${esc(c.quote.length > 60 ? c.quote.slice(0, 60) + '…' : c.quote)}</q> · ${esc(TT[c.trip]?.[c.day] || '')}</small></button></li>`).join('')}</ul>` : '<p>עוד אין תגובות.</p>');
       dlg.querySelector('.cms input').onchange = e => { setOff(!e.target.checked); paint(); };
       if (list.some(c => c.fresh)) { if (owner) await call('seen_comments', {upto: list[0].id}); else try { localStorage.setItem('cmseen', list[0].id); } catch (e) {} news(); }
     };
