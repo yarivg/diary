@@ -137,7 +137,7 @@
   const waiting = new Set();  // days not released yet: nobody else can read them, so no comments on them
   // comments on a passage: select words in a story, a small button offers to comment. Commented words are marked, a tap opens the thread
   function comments(owner, want) {
-    const ST = {}, MAX = 600, LEN = 1000, $$ = (s, r = document) => [...r.querySelectorAll(s)], fine = matchMedia('(pointer:fine)');
+    const ST = {}, RE = {}, EMO = {'👍': 'לייק', '❤️': 'לב', '😂': 'צוחק', '😮': 'מופתע', '😢': 'עצוב', '🙏': 'תודה'}, MAX = 600, LEN = 1000, $$ = (s, r = document) => [...r.querySelectorAll(s)], fine = matchMedia('(pointer:fine)');
     let off = false; try { off = localStorage.getItem('cmoff') === '1'; } catch (e) {}
     const setOff = v => { off = v; try { localStorage.setItem('cmoff', v ? '1' : ''); } catch (e) {} };
     const tripNow = () => (location.hash.match(/^#trip-([\w-]+)/) || [])[1];
@@ -173,7 +173,7 @@
       if (lost.length) { const b = document.createElement('button'); b.type = 'button'; b.className = 'cmlost'; b.dataset.ids = lost; b.textContent = `💬 ${lost.length === 1 ? 'תגובה' : lost.length + ' תגובות'} על קטע שהשתנה מאז`; md.after(b); }
     };
     const paint = () => stories().forEach(mark);
-    const load = async t => { const {data, error} = await call('get_comments', {t}); if (error) return false; ST[t] = data; if (t === tripNow()) paint(); return true; };
+    const load = async t => { const [{data, error}, re] = await Promise.all([call('get_comments', {t}), call('get_reacts', {t})]); if (error) return false; ST[t] = data; RE[t] = Array.isArray(re.data) ? re.data : null; if (t === tripNow()) paint(); return true; };
     const busy = {}, tried = {};
     const mount = () => {
       const t = tripNow(); if (!t) return;
@@ -209,8 +209,26 @@
     let P = null, back = null;
     const X = '<button class="cmx" type="button" aria-label="סגירה">✕</button>';
     const FORM = (p, ph) => `<form class="cmf" data-p="${p}"><textarea rows="2" maxlength="${LEN}" dir="rtl" placeholder="${ph}" aria-label="${ph}"></textarea><div><button class="gbtn">לשלוח</button><button type="button" class="cmc">ביטול</button><span class="cmleft" role="status"></span></div><p class="cmst" role="status"></p></form>`;
+    // emoji on a comment: a tap on 👍 likes, a long press or ＋ opens the choice. One per person, as in WhatsApp. No row at all if the database has no reactions
+    const row = id => {
+      const a = RE[P.t]; if (!a) return ''; const r = a.filter(x => +x.comment === id), my = r.find(x => x.mine)?.emoji, by = [...new Set(r.map(x => x.emoji))];
+      const pill = e => { const w = r.filter(x => x.emoji === e), n = w.map(x => x.mine ? 'את/ה' : x.name).join(', '); return `<button type="button" class="cmp1${my === e ? ' on' : ''}" data-e="${e}" aria-pressed="${my === e}" aria-label="${EMO[e]}, ${esc(n)}"><span>${e}</span>${w.length}</button>`; };
+      return `<div class="cmre" data-id="${id}">${by.map(pill).join('')}${by.includes('👍') ? '' : '<button type="button" class="cmp1 cmadd" data-e="👍" aria-pressed="false" aria-label="לייק"><span>👍</span></button>'}<button type="button" class="cmplus" aria-expanded="false" aria-label="לבחור אמוג׳י">＋</button></div>`;
+    };
+    const choose = (r, on) => {
+      const was = r.nextElementSibling?.matches('.cmpick') && r.nextElementSibling; $$('.cmpick', dlg).forEach(x => x.remove()); $$('.cmplus', dlg).forEach(x => x.setAttribute('aria-expanded', 'false')); if (was && !on) return;
+      const a = RE[P.t].filter(x => +x.comment === +r.dataset.id), my = a.find(x => x.mine)?.emoji, who = a.filter(x => !x.mine).map(x => `<bdi>${esc(x.name)}</bdi> ${x.emoji}`).join(' · ');
+      r.insertAdjacentHTML('afterend', `<div class="cmpick" role="group" aria-label="לבחור אמוג׳י">${Object.keys(EMO).map(e => `<button type="button" data-e="${e}" class="${my === e ? 'on' : ''}" aria-pressed="${my === e}" aria-label="${EMO[e]}">${e}</button>`).join('')}${who ? `<p>${who}</p>` : ''}</div>`);
+      r.querySelector('.cmplus').setAttribute('aria-expanded', 'true'); r.nextElementSibling.scrollIntoView({block: 'nearest'});
+    };
+    // shown at once, put back if it was not saved
+    const react = async (id, e) => {
+      const {t} = P, a = RE[t], old = a.find(x => +x.comment === id && x.mine), to = old?.emoji === e ? '' : e, put = v => { RE[t] = v; const r = dlg.querySelector(`.cmre[data-id="${id}"]`); if (r && P?.t === t) { if (r.nextElementSibling?.matches('.cmpick')) r.nextElementSibling.remove(); r.outerHTML = row(id); } };
+      const rest = a.filter(x => x !== old); put(to ? [...rest, {comment: id, emoji: to, name: '', mine: true}] : rest); dlg.querySelector(`.cmre[data-id="${id}"] [data-e="${e}"],.cmre[data-id="${id}"] .cmplus`)?.focus({preventScroll: true});
+      if ((await call('react', {i: id, e: to})).error) { put([...RE[t].filter(x => !(+x.comment === id && x.mine)), ...(old ? [old] : [])]); dlg.querySelector(`.cmre[data-id="${id}"]`)?.insertAdjacentHTML('beforeend', '<small role="status">לא נשמר. נסו שוב</small>'); }
+    };
     const one = c => c.gone ? '<div class="cm"><p class="cmg">התגובה נמחקה</p></div>'
-      : `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time datetime="${esc(c.created_at)}">${when(c.created_at)}</time></p><p class="cmb" dir="${dir(c.body)}">${esc(c.body)}</p>${c.mine || owner ? `<button type="button" class="cmd" aria-label="למחוק את התגובה של ${esc(c.name)}">למחוק</button>` : ''}</div>`;
+      : `<div class="cm" data-id="${c.id}"><p class="cmw"><b dir="auto">${esc(c.name)}</b>${c.host ? '<i>כותב היומן</i>' : ''}<time datetime="${esc(c.created_at)}">${when(c.created_at)}</time></p><p class="cmb" dir="${dir(c.body)}">${esc(c.body)}</p>${row(c.id)}${c.mine || owner ? `<button type="button" class="cmd" aria-label="למחוק את התגובה של ${esc(c.name)}">למחוק</button>` : ''}</div>`;
     const draw = () => {
       const list = roots(P.t, P.day).filter(c => P.ids.includes(c.id));
       dlg.className = 'cmp'; dlg.innerHTML = `<div class="cmh"><h2>${P.fresh ? 'תגובה חדשה' : 'תגובות'}</h2>${X}</div>` + list.map(c => `<div class="cmt" data-id="${c.id}"><blockquote dir="${dir(c.quote)}">${esc(c.quote)}</blockquote>${[c, ...kids(P.t, c.id)].map(one).join('')}<button type="button" class="cmr">לענות</button></div>`).join('')
@@ -227,9 +245,16 @@
     dlg.addEventListener('input', e => { if (e.target.matches('textarea')) { const x = e.target, left = LEN - x.value.length; x.dir = dir(x.value); x.form.querySelector('.cmleft').textContent = left > 200 ? '' : left ? `נשארו ${left} תווים` : 'הגעתם לאורך המקסימלי'; x.form.scrollIntoView({block: 'nearest'}); } delete dlg.dataset.sure; dlg.querySelector('.cmwarn')?.remove(); });
     dlg.addEventListener('keydown', e => { const f = e.target.closest('.cmf'); if (f && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); f.requestSubmit(); } e.stopPropagation(); });
     let down = null; dlg.addEventListener('pointerdown', e => { down = e.target; });
+    let hold = 0, held = false; const stop = () => clearTimeout(hold);
+    dlg.addEventListener('pointerdown', e => { const b = e.target.closest('.cmp1'); held = false; stop(); if (b) hold = setTimeout(() => { held = true; navigator.vibrate?.(10); choose(b.parentElement, true); }, 450); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => dlg.addEventListener(n, stop)); dlg.addEventListener('scroll', stop, {passive: true});
+    dlg.addEventListener('contextmenu', e => { if (e.target.closest('.cmp1')) e.preventDefault(); });
     dlg.addEventListener('click', async e => {
       if (e.target === dlg && down === dlg) return close();
-      const b = e.target.closest('button'); if (!b) return; const is = c => b.classList.contains(c), th = b.closest('.cmt');
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.matches('.cmplus')) return choose(b.parentElement);
+      if (b.dataset.e) { if (held && b.matches('.cmp1')) { held = false; return; } return react(+b.closest('.cm').dataset.id, b.dataset.e); }
+      const is = c => b.classList.contains(c), th = b.closest('.cmt');
       if (is('cmm')) { const x = b.previousElementSibling, on = x.classList.toggle('long'); b.textContent = on ? 'לקרוא הכול' : 'לקצר'; b.setAttribute('aria-expanded', !on); if (on) x.scrollIntoView({block: 'nearest'}); }
       else if (is('cmx')) close(); else if (is('cmgo')) dlg.close();
       else if (is('cmi')) { dlg.close(); jump(b.dataset.t, b.dataset.day, b.dataset.id); }
