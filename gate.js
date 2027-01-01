@@ -297,7 +297,7 @@
       if (tripNow() !== t || !host()) location.hash = `trip-${t}` + (/^in|^ou/.test(day) ? '' : `/${day}`); else await load(t);
       while (!(host() && ST[t] && tripNow() === t) && Date.now() - t0 < 15000) await wait(120);
       const h = host(), c = ST[t]?.find(c => c.id === +id); if (!h || !c) return; const top = c.parent || c.id;
-      if (h.classList.contains('shut')) h.querySelector('.dtg').click(); const iw = h.closest('.introwrap:not(.open)'); if (iw) iw.querySelector('.introbar').click();
+      h.closest('.ch.fold')?.querySelector('.hd').click(); if (h.classList.contains('shut')) h.querySelector('.dtg').click(); const iw = h.closest('.introwrap:not(.open)'); if (iw) iw.querySelector('.introbar').click();
       // the viewer holds the day's title at the top for a moment after a jump; a wheel event is how it lets go
       await wait(60); window.dispatchEvent(new Event('wheel'));
       const find = () => document.querySelector(`#main mark.cmk[data-id="${top}"]`) || host()?.querySelector('.cmlost'), end = Date.now() + 2200;
