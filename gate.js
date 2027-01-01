@@ -71,10 +71,10 @@
         return on('gout', signOut);
       }
     }
-    await open(owner);
+    await open(owner, session);
   }
 
-  async function open(owner) {
+  async function open(owner, session) {
     say('<p>טוען…</p>');
     const get = async p => { const {data, error} = await sb.storage.from('diary').download(p); if (error) throw error; return data; };
     const real = window.fetch.bind(window), ours = /^(trips\.json|people\.json|world\.json|trips\/[\w-]+\.json|p\/\w+\.jpg)$/;
@@ -127,6 +127,8 @@
       d.addEventListener('close', () => { try { localStorage.setItem('ask', '1'); } catch (e) {} d.remove(); then(); });
       document.body.append(d); d.showModal();
     };
+    // the viewer shows Yariv search and the random day, and a friend the days he was in (tools/people.json, "as")
+    window.DIARY_OWNER = !!owner; if (!owner) window.DIARY_ME = session.user.user_metadata?.full_name || session.user.email;
     const s = document.createElement('script'); s.src = URL.createObjectURL(app);
     s.onload = () => { gate.remove(); document.body.classList.remove('locked'); ask(instBar); };
     document.body.append(s);
