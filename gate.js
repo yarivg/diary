@@ -389,7 +389,7 @@
     const link = x => {
       if (!ppl || x.status !== 'approved' || x.email === 'yarivgavriel2@gmail.com') return '';
       const now = x.diary ?? (ppl.find(p => p.as?.some(a => same(a) === same(x.name)))?.n || ''), p = ppl.find(p => p.n === now);
-      return `<label class="plk${p || x.diary === '' ? '' : ' off'}">${p ? `📖 ${dd(total(p))} איתך` : x.diary === '' ? '📖 לא מופיע ביומן' : '📖 לא מקושר'}<select data-lk="${esc(x.email)}" aria-label="מי זה ביומן: ${esc(x.name || x.email)}"${'diary' in x ? '' : ' disabled'}>${p || x.diary === '' ? '' : '<option value="" disabled selected>לבחור מי זה…</option>'}<option value=""${x.diary === '' ? ' selected' : ''}>לא מופיע ביומן</option>${ppl.map(q => `<option value="${esc(q.n)}"${q.n === now ? ' selected' : ''}>${esc(q.n)} (${total(q)})</option>`).join('')}</select></label>`;
+      return `<label class="plk${p || x.diary === '' ? '' : ' off'}"><span>${p ? dd(total(p)) : x.diary === '' ? 'לא ביומן' : 'לקשר'}</span><select data-lk="${esc(x.email)}" title="מי זה ביומן" aria-label="מי זה ביומן: ${esc(x.name || x.email)}"${'diary' in x ? '' : ' disabled'}>${p || x.diary === '' ? '' : '<option value="" disabled selected>לבחור מי זה…</option>'}<option value=""${x.diary === '' ? ' selected' : ''}>לא מופיע ביומן</option>${ppl.map(q => `<option value="${esc(q.n)}"${q.n === now ? ' selected' : ''}>${esc(q.n)} (${total(q)})</option>`).join('')}</select></label>`;
     };
     const draw = async () => {
       const [{data, error}] = await Promise.all([sb.from('people').select('*').order('asked_at', {ascending: false}), ppl || window.fetch('people.json').then(r => r.json()).then(j => { ppl = j.people.sort((a, b) => a.n.localeCompare(b.n, 'he')); }).catch(() => {})]);
@@ -397,7 +397,7 @@
       all = data; const n = data.filter(x => x.status === 'pending').length;
       b.innerHTML = `<i aria-hidden="true">👥</i><span>חברים${n ? ` (${n})` : ''}</span>`; b.setAttribute('aria-label', 'חברים' + (n ? `, ${n} מחכים לאישור` : '')); b.classList.toggle('new', !!n);
       data.sort((x, y) => ORD[x.status] - ORD[y.status]);
-      d.innerHTML = `<h2>מי קורא את היומן</h2><p>מי שתאשר או תוסיף יקבל מייל עם קישור.</p><p class="pst" role="status"></p><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small><bdi>${esc(x.email)}</bdi> · ${LAB[x.status]}${x.notify ? ' · 🔔' : ''}</small>${link(x)}</div>${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button data-rm="${esc(x.email)}">להסיר</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
+      d.innerHTML = `<h2>מי קורא את היומן</h2><p>מי שתאשר או תוסיף יקבל מייל עם קישור.</p><p class="pst" role="status"></p><form id="padd"><input type="email" required placeholder="מייל Google של חבר" dir="ltr" aria-label="מייל"><button class="gbtn">להוסיף</button></form><ul>${data.map(x => `<li><div><b>${esc(x.name || x.email)}</b><small>${x.notify ? '🔔 ' : ''}${x.status === 'approved' ? '' : LAB[x.status] + ' · '}<bdi>${esc(x.email)}</bdi></small></div>${link(x)}${x.status !== 'approved' ? `<button class="gbtn" data-ok="${esc(x.email)}">לאשר</button>` : ''}${x.status === 'pending' ? `<button data-no="${esc(x.email)}">לדחות</button>` : `<button class="prm" data-rm="${esc(x.email)}" title="להסיר" aria-label="להסיר את ${esc(x.name || x.email)}">✕</button>`}</li>`).join('') || '<li>עוד אין אף אחד.</li>'}</ul><button id="pcl" type="button">סגירה</button>`;
     };
     const tell = m => { const s = d.querySelector('.pst'); if (s) s.textContent = m; };
     const run = async q => { const {error} = await q; await draw(); if (error) tell('השינוי לא נשמר. נסה שוב.'); return !error; };
@@ -413,6 +413,7 @@
       if (e.target.id === 'pcl' || e.target === d) return d.close();
       if (x.ok) letIn(x.ok, sb.from('people').update({status: 'approved'}).eq('email', x.ok));
       if (x.no) run(sb.from('people').update({status: 'declined'}).eq('email', x.no));
+      if (x.rm && !x.sure) { const t = e.target; t.dataset.sure = 1; t.textContent = 'להסיר?'; setTimeout(() => { delete t.dataset.sure; t.textContent = '✕'; }, 4000); return; }
       if (x.rm) run(sb.from('people').delete().eq('email', x.rm));
     };
     d.addEventListener('change', async e => { const s = e.target; if (!s.dataset.lk) return; if (await run(sb.from('people').update({diary: s.value}).eq('email', s.dataset.lk))) tell(s.value ? `קושר ל${s.value} ✓` : 'הקישור הוסר ✓'); });
